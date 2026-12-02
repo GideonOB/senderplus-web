@@ -168,12 +168,28 @@ Work:
 - If online payment is required, select a Ghana-capable provider after current fee/settlement research; implement server-verified webhooks, idempotency and reconciliation. Until then label manual payment honestly.
 - Decide high-school parcel inspection and institutional handover requirements before offering that service; avoid collecting unnecessary student details.
 - Configure hosted auth/email, restricted API origins, production secrets and separate testing data.
+- Complete the email-provider launch checklist below before public web or mobile release; Gmail SMTP is a temporary testing setup.
 - Add error monitoring, structured logs, request IDs, health checks and alert ownership.
 - Exercise database backup restore, media retention/deletion, deployment rollback and credential recovery.
 - Load-test the agreed pilot workload and a growth scenario; measure query counts, latency and media/notification costs.
 - Complete end-to-end tests, keyboard/accessibility checks and Ghana field pilot, including failed delivery, return and support scenarios.
 
 Acceptance: no known cross-account data access, no silent lost/duplicated status or message events, tested restoration procedure, named incident owner and successful pilot with real devices.
+
+### Email-provider launch checklist — required before public release
+
+Decision recorded 2 December 2026: use a free Gmail account through SMTP for Supabase authentication emails during development and small-scale testing. Gmail configuration and end-to-end delivery have not yet been verified. This replaces the earlier plan to rely on Supabase's restricted built-in sender for testing.
+
+Before publishing Sender+ for public use:
+
+- [ ] Select a dedicated transactional email provider, such as Resend or an equivalent, and verify the Sender+ sending domain and provider-required DNS authentication records (SPF, DKIM and DMARC).
+- [ ] Review the provider's current free allowance, sending limits and expected launch usage. Select a suitable plan explicitly; this roadmap does not authorize a paid subscription now.
+- [ ] Replace the Gmail SMTP host, username, app password and sender address in Supabase with the production provider's settings. Keep credentials out of source control and client environment variables. Supabase identity and Django business-role authorization remain in place.
+- [ ] Verify signup confirmation, confirmation resend, password reset and other enabled authentication emails with real external inboxes and the final web/mobile redirect destinations. Check delivery and spam placement.
+- [ ] Configure sending limits, failure monitoring and a recovery procedure appropriate for launch.
+- [ ] After successful cutover verification and confirming that no other integration needs it, revoke the temporary Gmail app password. Do not delete the Gmail mailbox simply because the sender provider changes.
+
+Launch acceptance: the dedicated provider is active and the authentication email tests pass before public release. Completing this checklist is separate from building the apps and does not block development.
 
 ### 10. Mobile releases and expansion
 
@@ -196,7 +212,7 @@ Acceptance: no known cross-account data access, no silent lost/duplicated status
 
 ## Parallel setup track: Gideon
 
-When Netlify access is restored: configure the already documented frontend variables, rebuild a test deployment and confirm the exact callback URL. Finish the Render auth switch only as part of the staged test. Current email testing can use the limited built-in Supabase sender; broader tester email delivery remains pending a suitable setup. Keep confirmation enabled.
+When Netlify access is restored: configure the already documented frontend variables, rebuild a test deployment and confirm the exact callback URL. Finish the Render auth switch only as part of the staged test. For authentication emails, configure the agreed temporary free Gmail SMTP setup in Supabase and verify delivery with test accounts. Setup completion is not yet confirmed. Keep email confirmation enabled. Before public release, replace Gmail using the email-provider launch checklist in milestone 9.
 
 Later: provide Google Maps configuration/budget, verify GhanaPostGPS integration route, select launch payment approach, and arrange Ghana-based driver testers. Local milestone 1 testing can proceed before those activities.
 
