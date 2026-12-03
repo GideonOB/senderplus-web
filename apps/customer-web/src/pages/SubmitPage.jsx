@@ -272,7 +272,7 @@ const SubmitPage = () => {
                 <div className="md:col-span-2">
                   <label className="plush-label">Package Photo (optional)</label>
                   <input type="file" name="photo" accept="image/*" onChange={handleChange} className="auth-input" />
-                  <p className="mt-1 text-xs text-slate-500">Upload a quick photo so the recipient can recognize the package more easily.</p>
+                  <p className="mt-1 text-xs text-slate-500">Add a photo to help identify your package. View it while signed in to the account that booked this delivery.</p>
                 </div>
               </div>
             </fieldset>
