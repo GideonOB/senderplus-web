@@ -37,6 +37,13 @@ deliveries and unclaimed deliveries. Driver or staff role alone grants no access
 through the customer endpoints. Authorized operations staff can continue using
 the existing status advancement and admin flows.
 
+The customer tracking page has no status advancement control. It shows the
+public journey status and, when signed in, separately requests private delivery
+detail. Only a successful booking-account check reveals the package photo and
+a link to the full delivery details. Guests and other accounts still see only
+public tracking information. Photo failures can be retried without interrupting
+tracking; switching deliveries or accounts clears the previous private result.
+
 ## Release order
 
 1. Validate both legacy and staged Supabase builds locally with controlled

@@ -3,7 +3,9 @@ import { Link, useLocation } from "react-router-dom";
 
 import { apiFetch } from "../api";
 import { useAuth } from "../authContext";
+import PackagePhoto from "../components/PackagePhoto";
 import SettingsMenu from "../components/SettingsMenu";
+import { useDeliveryRequest } from "../hooks/useDeliveryRequest";
 
 const STATUS_STEPS = [
   ["waiting_bus", "Waiting for package to reach bus station"],
@@ -16,14 +18,41 @@ function trackingResult({ tracking_id, status, status_display, updated_at }) {
   return { tracking_id, status, status_display, updated_at };
 }
 
+function BookingPhoto({ trackingId }) {
+  const { isAuthenticated } = useAuth();
+  const path = isAuthenticated ? `/deliveries/${encodeURIComponent(trackingId)}` : null;
+  const { result, retry } = useDeliveryRequest(path);
+
+  if (!isAuthenticated || [401, 403, 404].includes(result?.status)) return null;
+  if (!result) return <p role="status" className="mt-5 text-sm text-slate-600">Checking for your package photo…</p>;
+
+  const delivery = result.data?.tracking_id === trackingId ? result.data : null;
+  if (!delivery) {
+    return (
+      <div className="mt-5 space-y-2 text-sm">
+        <p role="alert" className="text-slate-600">Could not load your package photo. Tracking is still available.</p>
+        <button type="button" onClick={retry} className="plush-nav-link">Retry photo</button>
+      </div>
+    );
+  }
+
+  return (
+    <section aria-label="Your package photo" className="mt-6 space-y-3 border-t border-slate-200/80 pt-5">
+      <h2 className="font-semibold text-slate-900">Package photo</h2>
+      <PackagePhoto photoUrl={delivery.photo_url} />
+      <p className="text-xs text-slate-600">Only visible here to the account that booked this delivery.</p>
+      <Link to={path} className="plush-nav-link inline-block text-sm">View delivery details</Link>
+    </section>
+  );
+}
+
 const TrackPage = () => {
   const location = useLocation();
-  const { isAuthenticated, token } = useAuth();
+  const { isAuthenticated } = useAuth();
   const homePath = isAuthenticated ? "/home" : "/";
   const [trackingIdInput, setTrackingIdInput] = useState(location.state?.trackingId || "");
   const [pkg, setPkg] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [advancing, setAdvancing] = useState(false);
   const [error, setError] = useState("");
 
   const handleSubmit = async (event) => {
@@ -49,28 +78,6 @@ const TrackPage = () => {
       setError("Could not check tracking. Please try again.");
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleAdvanceStatus = async () => {
-    setAdvancing(true);
-    setError("");
-    try {
-      const response = await apiFetch(
-        `/advance-status/${encodeURIComponent(pkg.tracking_id)}`,
-        { method: "POST" },
-        token
-      );
-      if (response.status === 401 || response.status === 403) {
-        setError("Your account does not have permission to update this delivery.");
-        return;
-      }
-      if (!response.ok) throw new Error();
-      setPkg(trackingResult(await response.json()));
-    } catch {
-      setError("Could not advance package status. Please try again.");
-    } finally {
-      setAdvancing(false);
     }
   };
 
@@ -110,7 +117,7 @@ const TrackPage = () => {
               placeholder="e.g., dbd92eb6"
               className="auth-input flex-1"
             />
-            <button type="submit" disabled={loading || advancing} className="auth-button px-5 py-2.5">
+            <button type="submit" disabled={loading} className="auth-button px-5 py-2.5">
               {loading ? "Checking..." : "Track Package"}
             </button>
           </form>
@@ -134,16 +141,6 @@ const TrackPage = () => {
                     Last updated <time dateTime={pkg.updated_at}>{new Date(pkg.updated_at).toLocaleString()}</time>
                   </p>
                 )}
-                {isAuthenticated && (
-                  <button
-                    type="button"
-                    onClick={handleAdvanceStatus}
-                    disabled={advancing}
-                    className="rounded-full bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {advancing ? "Updating status..." : "Advance Status"}
-                  </button>
-                )}
               </div>
             </div>
             <h2 className="plush-label mb-2">Journey Progress</h2>
@@ -162,6 +159,7 @@ const TrackPage = () => {
                 );
               })}
             </ol>
+            <BookingPhoto key={pkg.tracking_id} trackingId={pkg.tracking_id} />
           </section>
         )}
       </main>

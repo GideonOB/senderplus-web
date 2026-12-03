@@ -1,37 +1,8 @@
-import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
-import { API_BASE_URL, apiFetch } from "../api";
-import { useAuth } from "../authContext";
+import PackagePhoto from "../components/PackagePhoto";
 import SettingsMenu from "../components/SettingsMenu";
-
-function useDeliveryRequest(path) {
-  const { token } = useAuth();
-  const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    async function load() {
-      let data;
-      let status;
-      try {
-        const response = await apiFetch(path, { signal: controller.signal, cache: "no-store" }, token);
-        status = response.status;
-        if (response.ok) data = await response.json();
-      } catch {
-        status = 0;
-      }
-      if (!controller.signal.aborted) setResult({ path, token, attempt, status, data });
-    }
-    load();
-    return () => controller.abort();
-  }, [path, token, attempt]);
-
-  // When the URL, account or retry changes, hide earlier results immediately.
-  const isCurrent = result?.path === path && result.token === token && result.attempt === attempt;
-  return { result: isCurrent ? result : null, retry: () => setAttempt((value) => value + 1) };
-}
+import { useDeliveryRequest } from "../hooks/useDeliveryRequest";
 
 function deliveriesPath(page) {
   return page > 1 ? `/deliveries?page=${page}` : "/deliveries";
@@ -200,14 +171,10 @@ export function DeliveryDetailPage() {
             ["Estimated value", delivery.value],
             ["Description", delivery.description],
           ]} />
-          {photoUrl && (
-            <img
-              src={/^https?:\/\//i.test(photoUrl) ? photoUrl : `${API_BASE_URL}${photoUrl}`}
-              alt="Uploaded package"
-              referrerPolicy="no-referrer"
-              className="max-h-64 w-full max-w-md rounded-2xl border border-slate-200 object-cover"
-            />
-          )}
+          <section aria-label="Package photo" className="space-y-3">
+            <h2 className="font-semibold text-slate-900">Package photo</h2>
+            <PackagePhoto photoUrl={photoUrl} />
+          </section>
         </>
       )}
     </DeliveriesLayout>
