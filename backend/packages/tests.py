@@ -1,7 +1,10 @@
+from base64 import b64decode
 from datetime import timedelta
+from tempfile import TemporaryDirectory
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -86,6 +89,30 @@ class PackageApiTests(TestCase):
                 self.assertEqual(response.status_code, 200)
                 package = Package.objects.get(tracking_id=response.json()["tracking_id"])
                 self.assertEqual(package.booked_by, account)
+
+    def test_uploaded_photo_is_saved_and_returned_only_in_booking_account_detail(self):
+        self.authenticate_as(self.alice)
+        photo = SimpleUploadedFile(
+            "parcel.gif",
+            b64decode("R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="),
+            content_type="image/gif",
+        )
+        with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            response = self.client.post(
+                "/submit-package", self.payload | {"photo": photo}, format="multipart"
+            )
+            self.assertEqual(response.status_code, 200)
+            package = Package.objects.get(tracking_id=response.json()["tracking_id"])
+            self.assertTrue(package.photo.storage.exists(package.photo.name))
+            detail = self.get_detail(package)
+            self.assertEqual(detail.status_code, 200)
+            self.assertEqual(detail.json()["photo_url"], package.photo.url)
+            self.assertIn("no-store", detail.headers["Cache-Control"])
+            public = self.client.get(f"/track/{package.tracking_id}").json()
+            self.assertNotIn("photo", public)
+            self.assertNotIn("photo_url", public)
+            self.authenticate_as(self.bob)
+            self.assertEqual(self.get_detail(package).status_code, 404)
 
     def test_deleting_booking_account_preserves_delivery(self):
         package = self.create_package(booked_by=self.alice)
@@ -221,6 +248,11 @@ class PackageApiTests(TestCase):
         response = self.client.post(status_url)
 
         self.assertIn(response.status_code, [401, 403])
+
+        self.authenticate_as(self.alice)
+        self.assertEqual(self.client.post(status_url).status_code, 403)
+        package.refresh_from_db()
+        self.assertEqual(package.status, STATUS_ORDER[0])
 
         user_model = get_user_model()
         staff_user = user_model.objects.create_user(username="staff", is_staff=True)

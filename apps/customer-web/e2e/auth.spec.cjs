@@ -41,6 +41,9 @@ async function mockServices(context) {
   await context.route('http://127.0.0.1:8000/**', async route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers });
     expect(route.request().headers().authorization).toMatch(/^Bearer /);
+    if (new URL(route.request().url()).pathname.startsWith('/deliveries')) {
+      return route.fulfill({ status: 404, headers });
+    }
     const isBootstrap = route.request().url().endsWith('/auth/session');
     if (isBootstrap) observed.bootstrapCount++;
     await route.fulfill({ status: 200, contentType: 'application/json', headers,
@@ -143,7 +146,8 @@ async function trackFromForm(page) {
   await expect(result.getByText(publicTracking.tracking_id, { exact: true })).toBeVisible();
   await expect(result.locator('[aria-current=step]')).toContainText(publicTracking.status_display);
   await expect(result.locator('time')).toHaveAttribute('datetime', publicTracking.updated_at);
-  await expect(result.getByText(/sender|recipient name|package photo|estimate/i)).toHaveCount(0);
+  await expect(result.getByText(/sender|recipient name|estimate/i)).toHaveCount(0);
+  await expect(result.getByRole('button', { name: 'Advance Status' })).toHaveCount(0);
   return result;
 }
 
@@ -164,6 +168,7 @@ test('guests can track a package and private delivery pages require sign-in', as
   await page.getByLabel('Tracking ID').fill(publicTracking.tracking_id);
   const result = await trackFromForm(page);
   await expect(result.getByRole('button', { name: 'Advance Status' })).toHaveCount(0);
+  await expect(result.getByRole('img')).toHaveCount(0);
 
   await page.goto('/deliveries');
   await expect(page).toHaveURL(/\/login\?next=%2Fdeliveries$/);
@@ -173,11 +178,21 @@ test('guests can track a package and private delivery pages require sign-in', as
   await expect(page.getByRole('heading', { name: 'Booked parcel' })).toBeVisible();
 });
 
-test('booking sends the session and the success screen opens limited tracking', async ({ page, context }) => {
+const photoBytes = Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64');
+const photoPath = '/uploads/package_photos/booking.gif';
+const apiHeaders = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+
+test('booking uploads a photo and tracking displays it only through the private delivery request', async ({ page, context }) => {
   await mockServices(context);
   // A staged frontend rollout may briefly encounter the earlier tracking payload.
   const privateSender = 'Private sender';
   await mockTracking(context, { ...publicTracking, sender_name: privateSender, photo_url: '/private.jpg' });
+  await context.route(`${apiOrigin}/deliveries/${publicTracking.tracking_id}`, async route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
+    expect(route.request().headers().authorization).toMatch(/^Bearer /);
+    await route.fulfill({ headers: apiHeaders, json: { ...publicTracking, photo_url: photoPath } });
+  });
+  await context.route(`${apiOrigin}${photoPath}`, route => route.fulfill({ contentType: 'image/gif', body: photoBytes }));
   let bookingData;
   await context.route(`${apiOrigin}/submit-package`, async route => {
     const request = route.request();
@@ -210,16 +225,121 @@ test('booking sends the session and the success screen opens limited tracking', 
   for (const [name, value] of Object.entries(form)) {
     await page.locator(`[name="${name}"]`).fill(value);
   }
+  await page.locator('[name="photo"]').setInputFiles({ name: 'booking.gif', mimeType: 'image/gif', buffer: photoBytes });
   await page.getByRole('button', { name: 'Submit Package' }).click();
   await expect(page).toHaveURL(/\/submit-success$/);
   await expect(page.getByText(publicTracking.tracking_id, { exact: true })).toBeVisible();
   expect(bookingData).toContain('name="sender_name"');
   expect(bookingData).not.toContain('booked_by');
+  expect(bookingData).toContain('name="photo"; filename="booking.gif"');
 
   await page.getByRole('button', { name: 'Track this package' }).click();
   await expect(page.getByLabel('Tracking ID')).toHaveValue(publicTracking.tracking_id);
   const result = await trackFromForm(page);
   await expect(result.getByText(privateSender)).toHaveCount(0);
+  const photo = result.getByRole('img', { name: 'Uploaded package' });
+  await expect(photo).toHaveAttribute('src', `${apiOrigin}${photoPath}`);
+  await expect.poll(() => photo.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+  await result.getByRole('link', { name: 'View delivery details' }).click();
+  await expect(page).toHaveURL(`/deliveries/${publicTracking.tracking_id}`);
+  await expect(page.getByRole('img', { name: 'Uploaded package' })).toBeVisible();
+});
+
+test('tracking clears private photos for other deliveries and cross-tab logout, including late responses', async ({ page, context }) => {
+  await mockServices(context);
+  await mockTracking(context);
+  const otherId = 'other123';
+  await context.route(`${apiOrigin}/track/${otherId}`, route => route.fulfill({
+    headers: apiHeaders, json: { ...publicTracking, tracking_id: otherId },
+  }));
+  const pending = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const finished = Promise.withResolvers();
+  let delayOwnPhoto = false;
+  let privateRequests = 0;
+  await context.route(`${apiOrigin}/deliveries/*`, async route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
+    privateRequests++;
+    expect(route.request().headers().authorization).toMatch(/^Bearer /);
+    if (route.request().url().endsWith(otherId)) return route.fulfill({ status: 404, headers: apiHeaders });
+    if (delayOwnPhoto) {
+      started.resolve();
+      await pending.promise;
+    }
+    await route.fulfill({ headers: apiHeaders, json: { ...publicTracking, photo_url: photoPath } });
+    if (delayOwnPhoto) finished.resolve();
+  });
+  await context.route(`${apiOrigin}${photoPath}`, route => route.fulfill({ contentType: 'image/gif', body: photoBytes }));
+
+  await signIn(page);
+  await page.goto('/track');
+  await page.getByLabel('Tracking ID').fill(publicTracking.tracking_id);
+  const result = await trackFromForm(page);
+  await expect(result.getByRole('img', { name: 'Uploaded package' })).toBeVisible();
+
+  await page.getByLabel('Tracking ID').fill(otherId);
+  await page.getByRole('button', { name: 'Track Package', exact: true }).click();
+  await expect(result.getByText(otherId, { exact: true })).toBeVisible();
+  await expect(result.getByRole('status')).toHaveCount(0);
+  await expect(result.getByRole('img')).toHaveCount(0);
+  await expect(result.getByRole('link', { name: 'View delivery details' })).toHaveCount(0);
+
+  delayOwnPhoto = true;
+  await page.getByLabel('Tracking ID').fill(publicTracking.tracking_id);
+  await trackFromForm(page);
+  await started.promise;
+  const otherTab = await context.newPage();
+  await otherTab.goto('/profile');
+  await otherTab.getByRole('button', { name: 'Open settings' }).click();
+  await otherTab.getByRole('button', { name: 'Log out', exact: true }).click();
+  await expect(otherTab).toHaveURL(/\/login$/);
+  await expect(page.getByRole('link', { name: 'Log in', exact: true })).toBeVisible();
+  pending.resolve();
+  await finished.promise;
+  await expect(result.getByRole('img')).toHaveCount(0);
+  await expect(result.getByRole('link', { name: 'View delivery details' })).toHaveCount(0);
+
+  const beforeGuestTracking = privateRequests;
+  await trackFromForm(page);
+  await expect(result.getByRole('img')).toHaveCount(0);
+  expect(privateRequests).toBe(beforeGuestTracking);
+});
+
+test('photo request failures, missing images and retries leave public tracking usable', async ({ page, context }) => {
+  await mockServices(context);
+  await mockTracking(context);
+  let detailStatus = 503;
+  let photoStatus = 503;
+  let photoUrl = `https://media.example.test/booking.gif`;
+  await context.route(`${apiOrigin}/deliveries/${publicTracking.tracking_id}`, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
+    return route.fulfill({ status: detailStatus, headers: apiHeaders, json: { ...publicTracking, photo_url: photoUrl } });
+  });
+  // Browsers can display valid image bytes even with a 503 response. A failed
+  // image download needs an error body that cannot be decoded as an image.
+  await context.route('https://media.example.test/booking.gif', route => route.fulfill(
+    photoStatus === 200
+      ? { contentType: 'image/gif', body: photoBytes }
+      : { status: photoStatus, contentType: 'text/plain', body: 'Image temporarily unavailable' }
+  ));
+  await signIn(page);
+  await page.goto('/track');
+  await page.getByLabel('Tracking ID').fill(publicTracking.tracking_id);
+  const result = await trackFromForm(page);
+  await expect(result.getByRole('alert')).toHaveText('Could not load your package photo. Tracking is still available.');
+
+  detailStatus = 200;
+  await result.getByRole('button', { name: 'Retry photo' }).click();
+  await expect(result.getByRole('alert')).toHaveText('The package photo could not be loaded.');
+  photoStatus = 200;
+  await result.getByRole('button', { name: 'Retry photo' }).click();
+  const photo = result.getByRole('img', { name: 'Uploaded package' });
+  await expect.poll(() => photo.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+  await expect(photo).toHaveAttribute('src', photoUrl);
+
+  photoUrl = null;
+  await trackFromForm(page);
+  await expect(result.getByText('No photo was uploaded for this package.')).toBeVisible();
   await expect(result.getByRole('img')).toHaveCount(0);
 });
 
