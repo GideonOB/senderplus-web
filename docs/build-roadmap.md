@@ -2,6 +2,20 @@
 
 Planning baseline: 23 November 2026. Reviewed against the source included in merged PR #50 (main commit 587e599). Milestone 1 records the implementation status of the booking-account and tracking work. Later work remains planned.
 
+## Current priority — 5 December 2026
+
+Complete and verify the customer web app before beginning the driver app. Follow
+[Customer app completion: three implementation prompts](customer-app-completion-plan.md)
+for the current execution order, copy-ready prompts, acceptance gates and progress
+tracker. This replaces the earlier next-step recommendation to build driver
+assignments immediately. The milestones below retain the broader platform scope.
+
+Booking-account access and PR #52's customer tracking/photo changes are merged.
+Gideon has reported receiving signup email and successfully signing in, booking
+and tracking. Hosted verification of the new photo display remains to be recorded.
+Private Supabase Storage is still planned; Cloudinary code remains present.
+The baseline section below describes the historical pre-milestone-1 state.
+
 ## Outcome and release boundaries
 
 Deliver three independently released clients using one Django API:
@@ -44,8 +58,13 @@ Implemented in the first delivery PR:
 - Preserve existing operations access. The driver role gives no additional access to the customer endpoints.
 - Cover booking, access isolation, pagination, public response fields and migration compatibility with local tests.
 
-Hosted verification is pending. Follow the [delivery API and release notes](deliveries.md)
-for rollout order, old customer bundles and guest booking behavior.
+Gideon has reported successful hosted booking and tracking. PR #52 adds the
+booking account's photo to customer tracking and removes its demo Advance Status
+control; record hosted verification of those changes in the
+[customer completion plan](customer-app-completion-plan.md). Follow the
+[delivery API and release notes](deliveries.md) for rollout compatibility and
+guest booking behavior. Complete the three customer batches before starting
+the remaining driver assignment work below.
 
 Remaining assignment work:
 
@@ -178,7 +197,7 @@ Acceptance: no known cross-account data access, no silent lost/duplicated status
 
 ### Email-provider launch checklist — required before public release
 
-Decision recorded 2 December 2026: use a free Gmail account through SMTP for Supabase authentication emails during development and small-scale testing. Gmail configuration and end-to-end delivery have not yet been verified. This replaces the earlier plan to rely on Supabase's restricted built-in sender for testing.
+Decision recorded 2 December 2026: use a free Gmail account through SMTP for Supabase authentication emails during development and small-scale testing. Gideon subsequently reported receiving a signup email and successfully signing in with a new account. Password recovery and other customer acceptance checks remain in the customer completion plan. This replaces the earlier plan to rely on Supabase's restricted built-in sender for testing. Django booking emails require their own explicitly configured and verified sending path.
 
 Before publishing Sender+ for public use:
 
@@ -212,17 +231,18 @@ Launch acceptance: the dedicated provider is active and the authentication email
 
 ## Parallel setup track: Gideon
 
-When Netlify access is restored: configure the already documented frontend variables, rebuild a test deployment and confirm the exact callback URL. Finish the Render auth switch only as part of the staged test. For authentication emails, configure the agreed temporary free Gmail SMTP setup in Supabase and verify delivery with test accounts. Setup completion is not yet confirmed. Keep email confirmation enabled. Before public release, replace Gmail using the email-provider launch checklist in milestone 9.
+The initial Netlify/Render authentication setup and temporary Gmail signup-email flow have progressed to successful customer-reported sign-in, booking and tracking. Keep email confirmation enabled. Record the remaining hosted and real-device checks in the customer completion plan; do not treat the earlier setup-pending notes as a reason to repeat configuration changes. Provide missing business rules, support contacts and any new media/booking-email configuration when the relevant batch requires them. Before public release, replace Gmail using the email-provider launch checklist in milestone 9.
 
-Later: provide Google Maps configuration/budget, verify GhanaPostGPS integration route, select launch payment approach, and arrange Ghana-based driver testers. Local milestone 1 testing can proceed before those activities.
+Later: provide Google Maps configuration/budget, verify the GhanaPostGPS integration route, select the launch payment approach, and arrange Ghana-based driver testers. Customer work can proceed before those later integrations.
 
 ## Delivery implementation sequence
 
-The first PR covers booking accounts, customer list and detail, and minimal
-public tracking. The [delivery API and release notes](deliveries.md) describe
-the rollout and verification still required.
+Booking accounts, private customer list/detail and minimal public tracking are
+implemented, followed by the merged PR #52 photo/status-control fix.
 
-Follow with assignment authorization, lifecycle/event/idempotency work and the
-first three-client demonstration. Progress is measured by acceptance gates.
-Calendar estimates should follow the first two milestones and confirmed launch
-scope.
+Now follow the [three-prompt customer completion plan](customer-app-completion-plan.md):
+reliable accounts/bookings, complete customer experience, then secure media and
+release verification. Record automated, deployed and hosted-verified states
+separately. After the customer pilot gate, return to assignment authorization,
+delivery lifecycle/event history and the first three-client demonstration.
+Calendar estimates follow confirmed scope and observed implementation progress.

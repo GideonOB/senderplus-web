@@ -8,6 +8,11 @@ The existing customer app is live at [senderplus.netlify.app](https://senderplus
 The driver and operations folders are reserved for upcoming builds; they do not
 contain working apps yet.
 
+Current priority: finish and verify the customer app before starting the driver
+app. Follow the [three-prompt customer completion plan](docs/customer-app-completion-plan.md)
+for implementation prompts, acceptance checklists, progress and setup decisions.
+The [product roadmap](docs/build-roadmap.md) retains the wider platform plan.
+
 ## Layout
 
 | Path | Responsibility | State |
@@ -87,12 +92,18 @@ pushes to `main`.
 
 ## Current behavior and next stages
 
-The customer app supports registration and sign-in, profiles, package submission,
+The customer app includes registration and sign-in, profiles, package submission,
 public status tracking, private access to deliveries booked while signed in,
-support, and display themes. Django token authentication and Cloudinary integration
-remain available. The opt-in Supabase Auth and Django role integration is in place
-for staged testing. Hosted activation, Supabase Storage, driver workflows, dispatch,
-maps, messaging, and offline synchronization remain pending.
+a support page, and display themes. Supabase Auth and Django business roles are
+implemented; Gideon has reported successful hosted signup email, sign-in,
+booking and tracking. PR #52 adds account-checked tracking photos and removes
+the customer status-advancement control; its hosted photo check remains to be
+recorded. Legacy Django authentication and Cloudinary code remain present.
+
+Next, complete the customer plan's account/booking reliability, customer experience
+and private media batches. Supabase Storage, working support requests and booking
+notifications are included in that plan. Driver workflows, the separate operations
+dashboard, maps, driver messaging and driver offline synchronization follow later.
 
 - [Architecture and app boundaries](docs/architecture.md)
 - [Booking accounts, delivery endpoints and release order](docs/deliveries.md)
