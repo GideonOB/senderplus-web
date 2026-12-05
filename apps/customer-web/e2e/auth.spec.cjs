@@ -315,9 +315,13 @@ test('photo request failures, missing images and retries leave public tracking u
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
     return route.fulfill({ status: detailStatus, headers: apiHeaders, json: { ...publicTracking, photo_url: photoUrl } });
   });
-  await context.route('https://media.example.test/booking.gif', route => route.fulfill({
-    status: photoStatus, contentType: 'image/gif', body: photoBytes,
-  }));
+  // Browsers can display valid image bytes even with a 503 response. A failed
+  // image download needs an error body that cannot be decoded as an image.
+  await context.route('https://media.example.test/booking.gif', route => route.fulfill(
+    photoStatus === 200
+      ? { contentType: 'image/gif', body: photoBytes }
+      : { status: photoStatus, contentType: 'text/plain', body: 'Image temporarily unavailable' }
+  ));
   await signIn(page);
   await page.goto('/track');
   await page.getByLabel('Tracking ID').fill(publicTracking.tracking_id);
