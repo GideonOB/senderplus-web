@@ -9,7 +9,11 @@ async function loadProfile(token) {
     method: "POST", headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(data?.detail || "Could not load your account. Please try again.");
+  if (!response.ok) {
+    const error = new Error(data?.detail || "Could not load your account. Please try again.");
+    error.code = data?.code;
+    throw error;
+  }
   return data.profile;
 }
 

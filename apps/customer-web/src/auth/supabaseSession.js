@@ -1,7 +1,7 @@
 import { getSafeNextPath } from "../authRedirect.js";
 
 const PROFILE_FIELDS = ["first_name", "last_name", "gender", "phone_number", "street", "city", "region", "ghana_post_gps"];
-const EMPTY = { provider: "supabase", userId: null, token: null, profile: null, isAuthenticated: false, isLoading: false, error: "" };
+const EMPTY = { provider: "supabase", userId: null, token: null, profile: null, isAuthenticated: false, isLoading: false, error: "", errorCode: null };
 
 export function confirmationUrl(origin, next) {
   return `${origin}/auth/callback?next=${encodeURIComponent(getSafeNextPath(next))}`;
@@ -37,7 +37,7 @@ export function createSupabaseSession({ client, loadProfile, origin }) {
         return profile;
       } catch (error) {
         if (active && version === generation) {
-          publish({ ...EMPTY, token: session.access_token, error: error.message || "Could not complete sign-in. Please try again." });
+          publish({ ...EMPTY, token: session.access_token, errorCode: error.code, error: error.message || "Could not complete sign-in. Please try again." });
         }
         throw error;
       } finally {

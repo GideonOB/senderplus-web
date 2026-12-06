@@ -30,6 +30,15 @@ Customers can explicitly save pickup and/or delivery addresses after a booking i
 
 The [customer completion plan](customer-app-completion-plan.md#confirmed-product-direction--6-december-2026) contains the detailed decisions and implementation guidance. Batch 1 includes the necessary service-aware booking/status foundation; Batch 2 adds address saving and reuse. The broader driver/custody milestones below remain deferred until customer readiness.
 
+### Prompt 1 implementation
+
+The customer batch adds recovery and verified account linking, service-aware
+booking and staff status paths, seven-day drafts, and idempotent creation.
+The private booking detail serves as the durable receipt. Hosted verification
+is tracked in the [customer completion plan](customer-app-completion-plan.md).
+Address books, customer support expansion, Storage migration and booking email
+remain in the later customer batches.
+
 ## Outcome and release boundaries
 
 Deliver three independently released clients using one Django API:

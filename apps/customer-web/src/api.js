@@ -9,7 +9,7 @@ if (!rawApiBaseUrl) {
 
 export const API_BASE_URL = rawApiBaseUrl.replace(/\/$/, "");
 
-export const apiFetch = async (path, options = {}, token = null) => {
+export const apiFetch = async (path, options = {}, token = null, expectedUserId = null) => {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const headers = {
     Accept: "application/json",
@@ -21,7 +21,7 @@ export const apiFetch = async (path, options = {}, token = null) => {
       // Ask the SDK for a current session; component state can hold an older token.
       const { data, error } = await getSupabaseClient().auth.getSession();
       if (error) throw error;
-      if (!data.session) throw new Error("Please sign in again.");
+      if (!data.session || (expectedUserId && data.session.user.id !== expectedUserId)) throw new Error("Please sign in again.");
       headers.Authorization = `Bearer ${data.session.access_token}`;
     } else {
       headers.Authorization = `Token ${token}`;

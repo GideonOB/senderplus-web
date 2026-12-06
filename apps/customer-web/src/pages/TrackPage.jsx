@@ -14,6 +14,12 @@ const STATUS_STEPS = [
   ["delivered", "Package delivered to recipient"],
 ];
 
+const DOORSTEP_STEPS = [
+  ["awaiting_pickup", "Awaiting pickup"],
+  ["out_for_delivery", "Out for doorstep delivery"],
+  ["doorstep_delivered", "Delivered to recipient"],
+];
+
 function trackingResult({ tracking_id, status, status_display, updated_at }) {
   return { tracking_id, status, status_display, updated_at };
 }
@@ -81,7 +87,8 @@ const TrackPage = () => {
     }
   };
 
-  const currentStatusIndex = STATUS_STEPS.findIndex(([status]) => status === pkg?.status);
+  const steps = DOORSTEP_STEPS.some(([status]) => status === pkg?.status) ? DOORSTEP_STEPS : STATUS_STEPS;
+  const currentStatusIndex = steps.findIndex(([status]) => status === pkg?.status);
 
   return (
     <div className="plush-shell min-h-screen pb-20">
@@ -145,7 +152,7 @@ const TrackPage = () => {
             </div>
             <h2 className="plush-label mb-2">Journey Progress</h2>
             <ol className="space-y-2">
-              {STATUS_STEPS.map(([status, step], index) => {
+              {steps.map(([status, step], index) => {
                 const reached = index <= currentStatusIndex;
                 return (
                   <li key={status} aria-current={index === currentStatusIndex ? "step" : undefined} className="flex items-start gap-3 text-sm">

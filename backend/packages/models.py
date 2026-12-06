@@ -1,13 +1,16 @@
 import uuid
 
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
 
 # Status lifecycle – same text as your FastAPI version
 STATUS_CHOICES = [
     ("waiting_bus", "Waiting for package to reach bus station"),
     ("en_route_campus", "Package in our van en route to campus"),
     ("at_campus_hub", "Package at our campus hub"),
+    ("awaiting_pickup", "Awaiting pickup"),
+    ("out_for_delivery", "Out for doorstep delivery"),
+    ("doorstep_delivered", "Delivered to recipient"),
     ("delivered", "Package delivered to recipient"),
 ]
 
@@ -19,7 +22,47 @@ STATUS_ORDER = [
 ]
 
 
+DOORSTEP_STATUS_ORDER = ["awaiting_pickup", "out_for_delivery", "doorstep_delivered"]
+
+
 class Package(models.Model):
+    class Service(models.TextChoices):
+        CAMPUS = "bus_to_campus", "Bus station to campus"
+        DOORSTEP = "doorstep", "Doorstep delivery"
+
+    class BookingRole(models.TextChoices):
+        SENDER = "sender", "Sender"
+        RECIPIENT = "recipient", "Recipient"
+        THIRD_PARTY = "third_party", "Booking for someone else"
+
+    service = models.CharField(max_length=20, choices=Service.choices, default=Service.CAMPUS)
+    booking_role = models.CharField(max_length=20, choices=BookingRole.choices, blank=True, default="")
+    pickup_area = models.CharField(max_length=120, blank=True, default="")
+    delivery_area = models.CharField(max_length=120, blank=True, default="")
+    campus = models.CharField(max_length=255, blank=True, default="")
+    hall = models.CharField(max_length=255, blank=True, default="")
+    transport_operator = models.CharField(max_length=255, blank=True, default="")
+    parcel_reference = models.CharField(max_length=255, blank=True, default="")
+    expected_arrival = models.CharField(max_length=255, blank=True, default="")
+    pickup_gps = models.CharField(max_length=40, blank=True, default="")
+    delivery_gps = models.CharField(max_length=40, blank=True, default="")
+    pickup_instructions = models.CharField(max_length=500, blank=True, default="")
+    delivery_instructions = models.CharField(max_length=500, blank=True, default="")
+    weight_known = models.BooleanField(null=True, default=None)
+    packed_size = models.CharField(max_length=30, blank=True, default="")
+    parcel_count = models.PositiveIntegerField(null=True, blank=True)
+    dimensions = models.CharField(max_length=255, blank=True, default="")
+    handling = models.CharField(max_length=500, blank=True, default="")
+    clarification_required = models.BooleanField(default=False)
+    clarification_notes = models.TextField(blank=True, default="")
+    idempotency_key = models.UUIDField(null=True, editable=False)
+    request_fingerprint = models.CharField(max_length=64, blank=True, default="", editable=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["booked_by", "idempotency_key"], name="unique_package_booking_request"),
+        ]
+
     tracking_id = models.CharField(
         max_length=32, unique=True, editable=False, db_index=True
     )
@@ -48,7 +91,7 @@ class Package(models.Model):
     # Package
     package_name = models.CharField(max_length=255)
     package_type = models.CharField(max_length=255)
-    weight = models.DecimalField(max_digits=10, decimal_places=2)
+    weight = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     value = models.DecimalField(
         max_digits=12, decimal_places=2, blank=True, null=True
     )
@@ -81,15 +124,13 @@ class Package(models.Model):
             self.tracking_id = str(uuid.uuid4())[:8]
         super().save(*args, **kwargs)
 
+    @transaction.atomic
     def advance_status(self):
-        """
-        Move to the next status in STATUS_ORDER, if possible.
-        """
-        try:
-            idx = STATUS_ORDER.index(self.status)
-        except ValueError:
-            idx = -1
-
-        if 0 <= idx < len(STATUS_ORDER) - 1:
-            self.status = STATUS_ORDER[idx + 1]
-            self.save()
+        current = type(self).objects.select_for_update().get(pk=self.pk)
+        self.status = current.status
+        order = DOORSTEP_STATUS_ORDER if current.service == self.Service.DOORSTEP else STATUS_ORDER
+        if current.status not in order[:-1]:
+            return False
+        self.status = order[order.index(current.status) + 1]
+        self.save(update_fields=["status", "updated_at"])
+        return True

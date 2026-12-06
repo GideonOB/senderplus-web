@@ -225,6 +225,16 @@ class SupabaseAuthTests(TestCase):
         self.assertEqual(self.client.post("/auth/link-supabase", {"access_token": self.token()}, format="json").status_code, 403)
         self.assertFalse(SupabaseIdentity.objects.exists())
 
+    def test_customer_link_rejects_privileged_business_role(self):
+        user = self.existing_user()
+        UserRole.objects.create(user=user, role=UserRole.Role.DISPATCHER)
+        token = Token.objects.create(user=user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        response = self.client.post("/auth/link-supabase", {"access_token": self.token()}, format="json")
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(SupabaseIdentity.objects.filter(user=user).exists())
+        self.assertTrue(Token.objects.filter(user=user).exists())
+
     def test_link_cannot_reassign_an_existing_identity(self):
         other = User.objects.create_user(username="other")
         SupabaseIdentity.objects.create(user=other, subject=self.subject)

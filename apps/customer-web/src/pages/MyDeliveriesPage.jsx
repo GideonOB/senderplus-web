@@ -1,5 +1,6 @@
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
+import { CONTENTS, ROLES, SERVICES, SIZES } from "../booking";
 import PackagePhoto from "../components/PackagePhoto";
 import SettingsMenu from "../components/SettingsMenu";
 import { useDeliveryRequest } from "../hooks/useDeliveryRequest";
@@ -150,26 +151,38 @@ export function DeliveryDetailPage() {
             <p className="font-semibold">{delivery.status_display || delivery.status}</p>
             <p>Booked <DeliveryDate timestamp={delivery.created_at} /></p>
             <p>Last updated <DeliveryDate timestamp={delivery.updated_at} /></p>
+            <Link to="/track" state={{ trackingId: delivery.tracking_id }} className="plush-nav-link inline-block">Track this delivery</Link>
           </div>
+          {delivery.booking_role && <DeliveryFields title="Booking" fields={[
+            ["Service", SERVICES[delivery.service]], ["Booking role", ROLES[delivery.booking_role]],
+            ["Transport operator", delivery.transport_operator], ["Parcel reference", delivery.parcel_reference],
+            ["Expected arrival", delivery.expected_arrival],
+          ]} />}
           <div className="grid gap-4 md:grid-cols-2">
-            <DeliveryFields title="Sender" fields={[
+            <DeliveryFields title={delivery.booking_role ? "Pickup and collection contact" : "Sender"} fields={[
               ["Name", delivery.sender_name],
               ["Phone", delivery.sender_phone],
               ["Email", delivery.sender_email],
-              ["Address", delivery.sender_address],
+              ["Address", delivery.sender_address], ["Area", delivery.pickup_area],
+              ["GhanaPostGPS", delivery.pickup_gps], ["Landmark or instructions", delivery.pickup_instructions],
             ]} />
-            <DeliveryFields title="Recipient" fields={[
+            <DeliveryFields title={delivery.booking_role ? "Delivery and recipient contact" : "Recipient"} fields={[
               ["Name", delivery.recipient_name],
               ["Phone", delivery.recipient_phone],
               ["Email", delivery.recipient_email],
-              ["Address", delivery.recipient_address],
+              ["Address", delivery.recipient_address], ["Area", delivery.delivery_area],
+              ["GhanaPostGPS", delivery.delivery_gps], ["Landmark or instructions", delivery.delivery_instructions],
+              ["Campus", delivery.campus], ["Hall", delivery.hall],
             ]} />
           </div>
           <DeliveryFields title="Package details" fields={[
-            ["Type", delivery.package_type],
-            ["Weight", `${delivery.weight} kg`],
-            ["Estimated value", delivery.value],
+            ["Contents", CONTENTS[delivery.package_type] || delivery.package_type],
+            ["Number of parcels", delivery.parcel_count],
+            ["Approximate packed size", SIZES[delivery.packed_size]],
+            ["Total packed weight", delivery.weight_known === false ? "Unknown" : Number(delivery.weight) > 0 ? `${delivery.weight} kg` : "Not recorded"],
+            ["Estimated total contents value", delivery.value == null ? "Not recorded" : `GHS ${delivery.value}`],
             ["Description", delivery.description],
+            ["Dimensions", delivery.dimensions], ["Handling or loading", delivery.handling],
           ]} />
           <section aria-label="Package photo" className="space-y-3">
             <h2 className="font-semibold text-slate-900">Package photo</h2>

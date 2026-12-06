@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../authContext";
 import { apiFetch } from "../api";
+import { accountPhone } from "../phones";
 import femaleAvatar from "../assets/avatar2.png";
 import maleAvatar from "../assets/avatar1.png";
 import SettingsMenu from "../components/SettingsMenu";
@@ -32,11 +33,11 @@ const ProfilePage = () => {
   const [form, setForm] = useState({
     first_name: "",
     last_name: "",
-    gender: "male",
+    gender: "",
     phone_number: "",
     street: "",
     city: "",
-    region: "Greater Accra",
+    region: "",
     ghana_post_gps: "",
   });
   const [pictureFile, setPictureFile] = useState(null);
@@ -44,6 +45,7 @@ const ProfilePage = () => {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [phoneError, setPhoneError] = useState("");
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [isEditingPhoto, setIsEditingPhoto] = useState(false);
 
@@ -60,11 +62,11 @@ const ProfilePage = () => {
     setForm({
       first_name: data.first_name || "",
       last_name: data.last_name || "",
-      gender: data.gender || "male",
+      gender: data.gender || "",
       phone_number: data.phone_number || "",
       street: data.street || "",
       city: data.city || "",
-      region: data.region || "Greater Accra",
+      region: data.region || "",
       ghana_post_gps: data.ghana_post_gps || "",
     });
     setPicturePreview(data.profile_picture || "");
@@ -102,10 +104,19 @@ const ProfilePage = () => {
   const onChange = (e) => {
     const { name, value } = e.target;
     setForm((prev) => ({ ...prev, [name]: value }));
+    if (name === "phone_number") setPhoneError("");
   };
 
   const onSubmitProfile = async (e) => {
     e.preventDefault();
+    setPhoneError("");
+    const changedPhone = form.phone_number !== (profile?.phone_number || "");
+    const phone = accountPhone(form.phone_number);
+    if (changedPhone && !phone) {
+      setPhoneError("Include a country code, or use a Ghana number beginning with 0.");
+      e.currentTarget.elements.phone_number.focus();
+      return;
+    }
     setSaving(true);
     setError("");
     setMessage("");
@@ -113,7 +124,11 @@ const ProfilePage = () => {
     try {
       const payload = new FormData();
       Object.entries(form).forEach(([key, value]) => payload.append(key, value));
-      payload.append("address", `${form.street}, ${form.city}, ${form.region}`);
+      if (changedPhone) payload.set("phone_number", phone);
+      const addressFields = ["street", "city", "region"];
+      if (addressFields.some((field) => form[field] !== (profile?.[field] || ""))) {
+        payload.append("address", addressFields.map((field) => form[field]).filter(Boolean).join(", ").slice(0, 255));
+      }
 
       const res = await apiFetch(
         "/auth/profile",
@@ -366,13 +381,14 @@ const ProfilePage = () => {
                 <label className="mb-1 block text-xs font-semibold uppercase tracking-[0.08em] text-slate-500" htmlFor="last_name">
                   Last name
                 </label>
-                <input id="last_name" className="auth-input" name="last_name" value={form.last_name} onChange={onChange} required />
+                <input id="last_name" className="auth-input" name="last_name" value={form.last_name} onChange={onChange} />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold uppercase tracking-[0.08em] text-slate-500" htmlFor="gender">
                   Gender
                 </label>
-                <select id="gender" className="auth-input" name="gender" value={form.gender} onChange={onChange} required>
+                <select id="gender" className="auth-input" name="gender" value={form.gender} onChange={onChange}>
+                  <option value="">Prefer not to say</option>
                   <option value="male">Male</option>
                   <option value="female">Female</option>
                 </select>
@@ -381,25 +397,27 @@ const ProfilePage = () => {
                 <label className="mb-1 block text-xs font-semibold uppercase tracking-[0.08em] text-slate-500" htmlFor="phone_number">
                   Phone number
                 </label>
-                <input id="phone_number" className="auth-input" name="phone_number" value={form.phone_number} onChange={onChange} required />
+                <input id="phone_number" type="tel" autoComplete="tel" placeholder="+233241234567" className="auth-input" name="phone_number" value={form.phone_number} onChange={onChange} aria-invalid={Boolean(phoneError)} aria-describedby={phoneError ? "profile-phone-error" : undefined} />
+                {phoneError && <p id="profile-phone-error" role="alert" className="text-sm text-rose-700">{phoneError}</p>}
               </div>
               <div className="md:col-span-2">
                 <label className="mb-1 block text-xs font-semibold uppercase tracking-[0.08em] text-slate-500" htmlFor="street">
                   Street address
                 </label>
-                <input id="street" className="auth-input" name="street" value={form.street} onChange={onChange} required />
+                <input id="street" className="auth-input" name="street" value={form.street} onChange={onChange} />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold uppercase tracking-[0.08em] text-slate-500" htmlFor="city">
                   Town / City
                 </label>
-                <input id="city" className="auth-input" name="city" value={form.city} onChange={onChange} required />
+                <input id="city" className="auth-input" name="city" value={form.city} onChange={onChange} />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold uppercase tracking-[0.08em] text-slate-500" htmlFor="region">
                   Region
                 </label>
-                <select id="region" className="auth-input" name="region" value={form.region} onChange={onChange} required>
+                <select id="region" className="auth-input" name="region" value={form.region} onChange={onChange}>
+                  <option value="">Choose region (optional)</option>
                   {GHANA_REGIONS.map((region) => (
                     <option key={region} value={region}>
                       {region}
