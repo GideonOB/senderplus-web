@@ -120,3 +120,10 @@ for current file locations or feature status.
    staff reply and record a separate internal note. Verify only the reply
    reaches the customer. Check cancellation/address-change requests leave the
    booking unchanged. Record actual device, browser and network evidence.
+
+## Prompt 3 release
+
+Follow the [customer release configuration and smoke checklist](customer-release.md)
+for the private bucket, backend-only credentials, additive migrations, coordinated
+release, cleanup and manual Gmail test. Hosted acceptance and physical-device
+verification for all three prompts remain open.

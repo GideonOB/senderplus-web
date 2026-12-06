@@ -1,10 +1,15 @@
 from django.contrib.auth import login
 from django.core.mail import send_mail
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from rest_framework import permissions, status
 from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
+from rest_framework.parsers import FormParser, JSONParser
 from rest_framework.views import APIView
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from packages.photo_parser import BoundedPhotoParser
 
 from .models import CustomerProfile, EmailVerificationCode, SupabaseIdentity, TrustedDevice
 from .serializers import (
@@ -45,6 +50,7 @@ def _send_verification_code(user, purpose, challenge_token=""):
     return verification
 
 
+@method_decorator(never_cache, name="dispatch")
 class SignupView(APIView):
     permission_classes = [permissions.AllowAny]
 
@@ -63,6 +69,7 @@ class SignupView(APIView):
         )
 
 
+@method_decorator(never_cache, name="dispatch")
 class SigninView(APIView):
     permission_classes = [permissions.AllowAny]
 
@@ -106,6 +113,7 @@ class SigninView(APIView):
         )
 
 
+@method_decorator(never_cache, name="dispatch")
 class SendCodeView(APIView):
     permission_classes = [permissions.AllowAny]
 
@@ -131,6 +139,7 @@ class SendCodeView(APIView):
         )
 
 
+@method_decorator(never_cache, name="dispatch")
 class VerifyCodeView(APIView):
     permission_classes = [permissions.AllowAny]
 
@@ -182,6 +191,7 @@ class VerifyCodeView(APIView):
         return Response({"message": "Verification successful."})
 
 
+@method_decorator(never_cache, name="dispatch")
 class PasswordChangeView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
@@ -198,7 +208,9 @@ class PasswordChangeView(APIView):
         return Response({"message": "Password updated successfully."})
 
 
+@method_decorator(never_cache, name="dispatch")
 class ProfileView(APIView):
+    parser_classes = [JSONParser, FormParser, BoundedPhotoParser]
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
@@ -209,6 +221,8 @@ class ProfileView(APIView):
         return Response(CustomerProfileSerializer(profile).data)
 
     def patch(self, request):
+        if "profile_picture" in request.data:
+            raise ValidationError({"profile_picture": "Use the private profile photo endpoint."})
         profile, _ = CustomerProfile.objects.get_or_create(
             user=request.user,
             defaults={"phone_number": "0240000000", "address": ""},

@@ -4,6 +4,7 @@ from .customer_views import (
     AddressCollection, AddressDetail, PublicSupportView, SupportCollection,
     SupportMessagesView, SupportTicketView,
 )
+from .media_views import MediaPolicyView, ParcelPhotoView
 from .views import (
     AdvanceStatusView,
     CustomerDashboardView,
@@ -14,6 +15,8 @@ from .views import (
 )
 
 urlpatterns = [
+    path("media-policy", MediaPolicyView.as_view()),
+    path("deliveries/<str:tracking_id>/photo", ParcelPhotoView.as_view(), name="parcel-photo"),
     path("dashboard", CustomerDashboardView.as_view()),
     path("addresses", AddressCollection.as_view()),
     path("addresses/<int:pk>", AddressDetail.as_view()),

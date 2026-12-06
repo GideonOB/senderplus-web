@@ -13,7 +13,7 @@ assignments immediately. The milestones below retain the broader platform scope.
 Booking-account access and PR #52's customer tracking/photo changes are merged.
 Gideon has reported receiving signup email and successfully signing in, booking
 and tracking. Hosted verification of the new photo display remains to be recorded.
-Private Supabase Storage is still planned; Cloudinary code remains present.
+Prompt 3 replaces runtime Cloudinary storage. Hosted cutover remains pending.
 The baseline section below describes the historical pre-milestone-1 state.
 
 ## Customer scope clarification — 6 December 2026
@@ -44,6 +44,14 @@ The customer dashboard, delivery search, address book, tracking refresh and
 sharing, print confirmation and private support workflow are implemented for
 review. Storage migration and booking email remain in Prompt 3. Driver and
 operations clients remain deferred.
+
+### Prompt 3 implementation
+
+Private package/profile photo handling and the Django booking email outbox are
+implemented for review. Hosted storage and Gmail verification remain pending,
+and test processing is manual. Gmail replacement and an automatic, verified
+production processing path are required before public launch. See the
+[customer release checklist](customer-release.md).
 
 ## Outcome and release boundaries
 

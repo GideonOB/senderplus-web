@@ -9,6 +9,7 @@ import { useDeliveryRequest } from "../hooks/useDeliveryRequest";
 import { REGIONS } from "../booking";
 import { formatGhs } from "../deliveryDisplay";
 import { ghanaPhone } from "../phones";
+import { photoPolicy } from "../photoPolicy";
 
 const SERVICE_FIELDS = ["campus", "hall", "transport_operator", "parcel_reference", "expected_arrival"];
 
@@ -91,6 +92,8 @@ function SavedAddressPicker({ side, pick }) {
 
 function BookingForm({ account, profile, token, expectedUserId }) {
   const navigate = useNavigate();
+  const { result: mediaPolicy } = useDeliveryRequest("/media-policy", { publicRequest: true });
+  const photos = photoPolicy(mediaPolicy?.data);
   const [loaded] = useState(() => {
     try {
       return { draft: readBookingDraft(localStorage, account) };
@@ -164,8 +167,8 @@ function BookingForm({ account, profile, token, expectedUserId }) {
   }
 
   function selectPhoto(next) {
-    const failure = next && (!next.type.startsWith("image/") || next.size > 10 * 1024 * 1024);
-    setErrors((previous) => ({ ...previous, photo: failure ? "Choose an image up to 10 MB." : null }));
+    const failure = photos.error(next);
+    setErrors((previous) => ({ ...previous, photo: failure || null }));
     if (failure) {
       setPhoto(null);
       setPreview("");
@@ -253,11 +256,14 @@ function BookingForm({ account, profile, token, expectedUserId }) {
       const result = await response.json().catch(() => ({}));
       if (response.ok) {
         openReceipt(result.tracking_id);
-      } else if (response.status === 400 && Object.keys(result).length) {
-        save({ ...draft, key: null, pending: null });
-        setErrors(result);
+      } else if (response.status === 413 || (response.status === 400 && Object.keys(result).length)
+          || (response.status === 503 && result.code === "photo_storage_unavailable")) {
+        save({ ...draft, key: response.status === 503 ? attempt.key : null, pending: null });
+        setErrors(response.status === 413 ? { photo: result.detail || "Choose a smaller photo." } : result);
         setReviewing(false);
-        setError("Check the highlighted booking details and review again.");
+        setError(response.status === 503
+          ? "The photo could not be stored and the booking was not submitted. Retry with your current photo, replace it, or remove it."
+          : "Check the highlighted booking details and review again.");
         title.current?.focus();
       } else if ([401, 403].includes(response.status)) {
         throw new Error("Sign in again to retry. Your draft is kept.");
@@ -299,10 +305,11 @@ function BookingForm({ account, profile, token, expectedUserId }) {
 
   const photoInput = (
     <div className="space-y-2">
-      <label htmlFor="photo" className="plush-label">{photo ? "Replace parcel photo" : "Parcel photo (optional, up to 10 MB)"}</label>
-      <input key={photo?.name || "empty"} id="photo" name="photo" className="auth-input" type="file" accept="image/*"
-        aria-describedby={errors.photo ? "photo-error" : undefined}
+      <label htmlFor="photo" className="plush-label">{photo ? "Replace parcel photo" : "Parcel photo (optional)"}</label>
+      <input key={photo?.name || "empty"} id="photo" name="photo" className="auth-input" type="file" accept={photos.accept} disabled={busy}
+        aria-describedby={errors.photo ? "photo-help photo-error" : "photo-help"}
         onChange={(event) => { if (event.target.files[0]) selectPhoto(event.target.files[0]); }} />
+      <p id="photo-help" className="text-sm">{photos.description}</p>
       {errors.photo && <p id="photo-error" role="alert" className="text-sm text-rose-700">{String(errors.photo)}</p>}
       {!photo && draft.hadPhoto && <p role="status">Reselect your photo. Photos are kept only while this page is open.</p>}
       {!pending && (draft.hadPhoto || errors.photo) && <button type="button" className="plush-nav-link" onClick={() => selectPhoto(null)}>Remove photo</button>}
@@ -334,7 +341,7 @@ function BookingForm({ account, profile, token, expectedUserId }) {
               <div className="flex flex-wrap gap-3">
                 {!pending && <button type="button" className="plush-nav-link" disabled={busy} onClick={() => { setReviewing(false); title.current?.focus(); }}>Edit details</button>}
                 <button type="button" className="auth-button" disabled={busy} onClick={submit}>
-                  {busy ? "Checking booking…" : pending ? "Check or retry booking" : "Confirm and submit"}
+                  {busy ? (photo ? "Processing photo and checking booking…" : "Checking booking…") : pending ? "Check or retry booking" : "Confirm and submit"}
                 </button>
               </div>
             </>

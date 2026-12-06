@@ -51,6 +51,10 @@ async function mockServices(context) {
   });
   await context.route('http://127.0.0.1:8000/**', async route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers });
+    if (new URL(route.request().url()).pathname === '/media-policy') {
+      expect(route.request().headers()).not.toHaveProperty('authorization');
+      return route.fulfill({ headers, json: { max_input_bytes: 10485760, formats: ['JPEG', 'PNG', 'WEBP', 'GIF'] } });
+    }
     expect(route.request().headers().authorization).toMatch(/^Bearer /);
     if (new URL(route.request().url()).pathname.startsWith('/deliveries')) {
       return route.fulfill({ status: 404, headers });
@@ -838,4 +842,110 @@ test('delivery searches discard stale replies and preserve filters on the way ba
   await expect(query).toHaveValue('ceramic');
   await page.getByRole('link', { name: 'Clear filters' }).click();
   await expect(query).toHaveValue('');
+});
+
+test('expired parcel grants refresh once through the owned endpoint and stay private', async ({ page, context }) => {
+  await mockServices(context);
+  const code = 'own12345';
+  const photoName = 'Uploaded package';
+  let grants = 0;
+  await context.route(`${apiOrigin}/deliveries/${code}`, route => route.fulfill({
+    headers: apiHeaders, json: { ...publicTracking, package_name: 'Private photo booking', photo_state: 'available' },
+  }));
+  await context.route(`${apiOrigin}/deliveries/${code}/photo`, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ headers: apiHeaders, status: 200 });
+    expect(route.request().headers().authorization).toMatch(/^Bearer /);
+    grants++;
+    return route.fulfill({ headers: apiHeaders, json: { url: `https://private-media.example.test/read?grant=${grants}` } });
+  });
+  await context.route('https://private-media.example.test/read?*', route => {
+    const requested = new URL(route.request().url()).searchParams.get('grant');
+    return requested === '1'
+      ? route.fulfill({ status: 403, body: 'expired' })
+      : route.fulfill({ contentType: 'image/gif', body: photoBytes });
+  });
+  await signIn(page);
+  await page.goto(`/deliveries/${code}`);
+  const image = page.getByRole('img', { name: photoName });
+  await expect.poll(() => image.evaluate(element => element.naturalWidth)).toBeGreaterThan(0);
+  expect(grants).toBe(2);
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await expect(image).toHaveCount(0);
+  expect(grants).toBe(2);
+});
+
+test('profile photo rejects phone formats that need conversion, previews, replaces and removes', async ({ page, context }) => {
+  await mockServices(context);
+  let state = 'unavailable';
+  const profile = { first_name: 'Ama', last_name: 'Boateng', email: 'ama@example.com' };
+  const avatar = 'https://private-media.example.test/avatar';
+  await context.route(`${apiOrigin}/auth/session`, route => route.fulfill({
+    headers: apiHeaders, json: { profile: { ...profile, profile_photo_state: state } },
+  }));
+  await context.route(`${apiOrigin}/auth/profile/photo`, route => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill({ headers: apiHeaders, status: 200 });
+    expect(request.headers().authorization).toMatch(/^Bearer /);
+    if (request.method() === 'POST') {
+      expect(request.postData()).toContain('name="profile_picture"');
+      state = 'available';
+      return route.fulfill({ headers: apiHeaders, json: { profile_photo_state: state } });
+    }
+    if (request.method() === 'DELETE') {
+      state = 'none';
+      return route.fulfill({ headers: apiHeaders, status: 204 });
+    }
+    return route.fulfill({ headers: apiHeaders, json: { url: avatar } });
+  });
+  await context.route(avatar, route => route.fulfill({ contentType: 'image/gif', body: photoBytes }));
+  await page.goto('/login?next=%2Fprofile');
+  await completeSignIn(page, '/profile');
+  await expect(page.getByText('The historical photo is unavailable.')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Profile Photo' }).click();
+  const picker = page.getByLabel('Choose profile photo');
+  await picker.setInputFiles({ name: 'phone.heic', mimeType: 'image/heic', buffer: Buffer.from('HEIC') });
+  await expect(page.getByRole('alert')).toContainText('Export HEIC photos as JPEG');
+  await picker.setInputFiles({ name: 'avatar.gif', mimeType: 'image/gif', buffer: photoBytes });
+  await expect(page.getByRole('img', { name: 'Selected profile photo preview' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save photo' }).click();
+  await expect(page.getByRole('img', { name: 'Ama Boateng profile photo' })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Profile Photo' }).click();
+  await page.getByRole('button', { name: 'Remove saved photo' }).click();
+  await expect(page.getByText('Profile photo removed.')).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Ama Boateng profile photo' })).toHaveCount(0);
+});
+
+test('a definitive storage failure keeps the editable booking and prevents duplicate creation', async ({ page, context }) => {
+  await mockServices(context);
+  let firstKey;
+  await context.route(`${apiOrigin}/submit-package`, route => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
+    expect(request.method()).toBe('POST');
+    const key = request.headers()['idempotency-key'];
+    if (!firstKey) {
+      firstKey = key;
+      expect(request.postData()).toContain('filename="booking.gif"');
+      return route.fulfill({ status: 503, headers: apiHeaders, json: { code: 'photo_storage_unavailable' } });
+    }
+    expect(key).toBe(firstKey);
+    expect(request.postData()).not.toContain('filename=');
+    return route.fulfill({ headers: apiHeaders, json: { tracking_id: publicTracking.tracking_id } });
+  });
+  await context.route(`${apiOrigin}/deliveries/${publicTracking.tracking_id}`, route => route.fulfill({
+    headers: apiHeaders, json: { ...publicTracking, package_name: 'Books', photo_state: 'none' },
+  }));
+  await signIn(page);
+  await page.goto('/submit');
+  await fillBooking(page, 'doorstep', 'sender');
+  await page.getByLabel('Parcel photo (optional)').setInputFiles({ name: 'booking.gif', mimeType: 'image/gif', buffer: photoBytes });
+  await page.getByRole('button', { name: 'Review booking' }).click();
+  await page.getByRole('button', { name: 'Confirm and submit' }).click();
+  await expect(page.getByRole('alert')).toContainText('The photo could not be stored');
+  await expect(page.getByLabel('Parcel name')).toHaveValue('Books');
+  await page.getByRole('button', { name: 'Remove photo' }).click();
+  await page.getByRole('button', { name: 'Review booking' }).click();
+  await page.getByRole('button', { name: 'Confirm and submit' }).click();
+  await expect(page).toHaveURL('/deliveries/own12345');
 });

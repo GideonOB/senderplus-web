@@ -1,3 +1,5 @@
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from rest_framework import permissions, serializers
@@ -38,6 +40,7 @@ def session_payload(user):
     return {"profile": CustomerProfileSerializer(profile).data}
 
 
+@method_decorator(never_cache, name="dispatch")
 class SupabaseSessionView(APIView):
     # Verify explicitly: a valid Supabase identity may not have a Django user yet.
     authentication_classes = []
@@ -87,6 +90,7 @@ class SupabaseSessionView(APIView):
         return Response(session_payload(user))
 
 
+@method_decorator(never_cache, name="dispatch")
 class LinkSupabaseIdentityView(APIView):
     """Migration requires BOTH a legacy login token and a verified Supabase token."""
 

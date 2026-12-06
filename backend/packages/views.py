@@ -11,13 +11,17 @@ from django.views.decorators.cache import never_cache
 from rest_framework import generics, permissions, status
 from rest_framework.exceptions import NotAuthenticated, ValidationError
 from rest_framework.pagination import PageNumberPagination
-from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.parsers import FormParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.throttling import ScopedRateThrottle
 
 from accounts.permissions import CanManageDeliveries
 
-from .models import Package, STATUS_CHOICES, TERMINAL_STATUSES
+from .booking_email import enqueue_confirmation
+from .models import Package, PrivateMedia, STATUS_CHOICES, TERMINAL_STATUSES
+from .photo_parser import BoundedPhotoParser
+from .private_media import attach_photo, stage_photo
 from .serializers import (
     BookingCreateSerializer,
     PackageCreateSerializer,
@@ -62,48 +66,68 @@ def booking_fingerprint(data):
 @method_decorator(never_cache, name="dispatch")
 class SubmitPackageView(APIView):
     permission_classes = [permissions.AllowAny]
-    parser_classes = [FormParser, MultiPartParser]
+    parser_classes = [FormParser, BoundedPhotoParser]
 
     def get(self, request):
         key = booking_key(request)
         package = get_object_or_404(Package, booked_by=request.user, idempotency_key=key)
         return booking_receipt(package)
 
-    def post(self, request):
-        if request.headers.get("Idempotency-Key") or any(
-            field in request.data for field in ("service", "booking_role", "weight_known")
-        ):
-            return self.submit_booking(request)
-        serializer = PackageCreateSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        return booking_receipt(serializer.save(
-            booked_by=request.user if request.user.is_authenticated else None,
-        ))
+    throttle_classes = [ScopedRateThrottle]
 
-    def submit_booking(self, request):
-        key = booking_key(request)
-        upload = request.FILES.get("photo")
-        if upload and upload.size > 10 * 1024 * 1024:
-            raise ValidationError({"photo": "Choose an image no larger than 10 MB."})
-        if "photo" in request.data and not upload:
-            raise ValidationError({"photo": "Choose an image file."})
-        fingerprint = booking_fingerprint(request.data)
+    def get_throttles(self):
+        self.throttle_scope = "booking" if self.request.method == "POST" else None
+        return super().get_throttles()
+
+    def post(self, request):
+        modern = request.headers.get("Idempotency-Key") or any(
+            field in request.data for field in ("service", "booking_role", "weight_known")
+        )
+        key = booking_key(request) if modern else None
+        owner = request.user if request.user.is_authenticated else None
+        uploads = request.FILES.getlist("photo")
+        if "photo" in request.data and (len(uploads) != 1 or request.data.get("photo") != uploads[0]):
+            raise ValidationError({"photo": "Choose one photo file."})
+        upload = uploads[0] if uploads else None
+        if upload and not owner:
+            raise NotAuthenticated("Sign in to attach a parcel photo.")
+
+        fingerprint = booking_fingerprint(request.data) if key else ""
+        if key:
+            existing = Package.objects.filter(booked_by=owner, idempotency_key=key).first()
+            if existing:
+                return self.replay(existing, fingerprint)
+
+        serializer_type = BookingCreateSerializer if modern else PackageCreateSerializer
+        serializer = serializer_type(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.validated_data.pop("photo", None)
+        staged = stage_photo(owner, PrivateMedia.Purpose.PARCEL, upload, "photo") if upload else None
+
         with transaction.atomic():
-            # Lock an existing row so concurrent first-use requests cannot both
-            # write a package photo before the unique constraint is checked.
-            owner = get_user_model().objects.select_for_update().get(pk=request.user.pk)
-            package = Package.objects.filter(booked_by=owner, idempotency_key=key).first()
-            if package is not None:
-                if package.request_fingerprint != fingerprint:
-                    return Response({"detail": "This booking key already belongs to a different request."}, status=409)
-                return booking_receipt(package)
-            serializer = BookingCreateSerializer(data=request.data)
-            serializer.is_valid(raise_exception=True)
-            package = serializer.save(booked_by=owner, idempotency_key=key, request_fingerprint=fingerprint)
+            if owner:
+                owner = get_user_model().objects.select_for_update().get(pk=owner.pk)
+            if key:
+                existing = Package.objects.filter(booked_by=owner, idempotency_key=key).first()
+                if existing:
+                    return self.replay(existing, fingerprint)
+            media = attach_photo(staged, owner, PrivateMedia.Purpose.PARCEL) if staged else None
+            package = serializer.save(
+                booked_by=owner, private_photo=media, idempotency_key=key, request_fingerprint=fingerprint,
+            )
+            enqueue_confirmation(package, owner)
+        return booking_receipt(package)
+
+    @staticmethod
+    def replay(package, fingerprint):
+        if package.request_fingerprint != fingerprint:
+            return Response({"detail": "This booking key already belongs to a different request."}, status=409)
         return booking_receipt(package)
 
 
 class TrackPackageView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "tracking"
     permission_classes = [permissions.AllowAny]
 
     def get(self, request, tracking_id: str):
@@ -173,7 +197,11 @@ class MyDeliveryDetailView(BookedDeliveriesMixin, generics.RetrieveAPIView):
     serializer_class = PackageDetailSerializer
     lookup_field = "tracking_id"
 
+    def get_queryset(self):
+        return super().get_queryset().select_related("confirmation_email")
 
+
+@method_decorator(never_cache, name="dispatch")
 class AdvanceStatusView(APIView):
     permission_classes = [CanManageDeliveries]
 

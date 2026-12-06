@@ -8,6 +8,14 @@ import { BookingAddressSaves } from "./AddressesPage";
 import { DELIVERY_STATUSES, formatGhs, publicTrackingPath } from "../deliveryDisplay";
 import { useDeliveryRequest } from "../hooks/useDeliveryRequest";
 
+const EMAIL_STATUS = {
+  queued: "Confirmation email queued.",
+  sending: "Confirmation email is being processed.",
+  accepted: "Confirmation email accepted by the mail provider.",
+  failed: "Confirmation email could not be sent. Your booking is confirmed.",
+  uncertain: "The mail provider outcome is unknown. Your booking is confirmed.",
+};
+
 export function DeliverySummary({ delivery, search = "" }) {
   return <li className="py-3">
     <Link className="block break-words rounded-lg px-2 py-2 focus-visible:outline" to={{
@@ -110,6 +118,7 @@ export function DeliveryDetailPage() {
             <p className="font-semibold">{delivery.status_display || delivery.status}</p>
             <p>Booked <DeliveryDate timestamp={delivery.created_at} /></p>
             <p>Last updated <DeliveryDate timestamp={delivery.updated_at} /></p>
+            {EMAIL_STATUS[delivery.booking_email_state] && <p className="print:hidden">{EMAIL_STATUS[delivery.booking_email_state]}</p>}
             <Link to={publicTrackingPath(delivery.tracking_id)} className="plush-nav-link inline-block print:hidden">Track this delivery</Link>
           </div>
           <TrackingActions key={`share-${delivery.tracking_id}`} code={delivery.tracking_id} print />
@@ -146,7 +155,7 @@ export function DeliveryDetailPage() {
           ]} />
           <section aria-label="Package photo" className="space-y-3 print:hidden">
             <h2 className="font-semibold text-slate-900">Package photo</h2>
-            <PackagePhoto photoUrl={photoUrl} />
+            <PackagePhoto photoUrl={photoUrl} state={delivery.photo_state} accessPath={`/deliveries/${encodeURIComponent(trackingId)}/photo`} />
           </section>
           <BookingAddressSaves key={`addresses-${delivery.tracking_id}`} delivery={delivery} />
         </>

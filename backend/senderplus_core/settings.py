@@ -76,8 +76,6 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-    "cloudinary",
-    "cloudinary_storage",
     "rest_framework",
     "rest_framework.authtoken",
     "corsheaders",
@@ -150,19 +148,6 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = "static/"
-MEDIA_URL = "/uploads/"
-MEDIA_ROOT = os.path.join(BASE_DIR, "Uploads")
-
-CLOUDINARY_STORAGE = {
-    "CLOUD_NAME": os.getenv("CLOUDINARY_CLOUD_NAME", "").strip(),
-    "API_KEY": os.getenv("CLOUDINARY_API_KEY", "").strip(),
-    "API_SECRET": os.getenv("CLOUDINARY_API_SECRET", "").strip(),
-}
-
-USE_CLOUDINARY_STORAGE = all(CLOUDINARY_STORAGE.values())
-if USE_CLOUDINARY_STORAGE:
-    DEFAULT_FILE_STORAGE = "cloudinary_storage.storage.MediaCloudinaryStorage"
-
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 EMAIL_BACKEND = os.getenv(
@@ -184,11 +169,16 @@ if SUPABASE_AUTH_ENABLED:
         )
 
 REST_FRAMEWORK = {
+    "NUM_PROXIES": int(os.getenv("TRUSTED_PROXY_COUNT", "0")),
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "accounts.supabase_auth.SupabaseAuthentication",
         "accounts.supabase_auth.LegacyTokenAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
+    "DEFAULT_THROTTLE_RATES": {
+        "booking": "30/hour", "profile_media": "20/hour", "media_read": "240/hour",
+        "tracking": "360/hour",
+    },
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
         "rest_framework.renderers.BrowsableAPIRenderer",
@@ -212,3 +202,22 @@ CUSTOMER_SUPPORT_CHANNELS = {
     for field in ("phone", "email", "hours")
     if (value := os.getenv(f"CUSTOMER_SUPPORT_{field.upper()}", "").strip())
 }
+
+# Storage uses the same project origin as Auth. Credentials are server-only.
+SUPABASE_STORAGE_SECRET_KEY = os.getenv("SUPABASE_STORAGE_SECRET_KEY", "").strip()
+SUPABASE_MEDIA_BUCKET = os.getenv("SUPABASE_MEDIA_BUCKET", "").strip()
+MEDIA_MAX_INPUT_BYTES = int(os.getenv("MEDIA_MAX_INPUT_BYTES", str(10 * 1024 * 1024)))
+MEDIA_MAX_PIXELS = int(os.getenv("MEDIA_MAX_PIXELS", "32000000"))
+MEDIA_MAX_EDGE = int(os.getenv("MEDIA_MAX_EDGE", "10000"))
+MEDIA_OUTPUT_EDGE = int(os.getenv("MEDIA_OUTPUT_EDGE", "2048"))
+MEDIA_MAX_OUTPUT_BYTES = int(os.getenv("MEDIA_MAX_OUTPUT_BYTES", str(2 * 1024 * 1024)))
+MEDIA_INPUT_FORMATS = tuple(env_list("MEDIA_INPUT_FORMATS", "JPEG,PNG,WEBP,GIF"))
+MEDIA_SIGNED_TTL = max(30, min(300, int(os.getenv("MEDIA_SIGNED_TTL", "120"))))
+
+# Separate from Django legacy-auth mail and Supabase Auth SMTP.
+BOOKING_EMAIL_HOST = os.getenv("BOOKING_EMAIL_HOST", "").strip()
+BOOKING_EMAIL_PORT = int(os.getenv("BOOKING_EMAIL_PORT", "587"))
+BOOKING_EMAIL_USER = os.getenv("BOOKING_EMAIL_USER", "").strip()
+BOOKING_EMAIL_PASSWORD = os.getenv("BOOKING_EMAIL_PASSWORD", "")
+BOOKING_EMAIL_FROM = os.getenv("BOOKING_EMAIL_FROM", "").strip()
+CUSTOMER_WEB_ORIGIN = os.getenv("CUSTOMER_WEB_ORIGIN", "").strip()

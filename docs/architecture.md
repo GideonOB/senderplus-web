@@ -45,7 +45,7 @@ The GhanaPostGPS wrapper still needs validation before production reliance.
 
 1. Verify and activate the identity/role integration using [authentication.md](authentication.md),
    then complete account migration and staff authentication hardening.
-2. Integrate private media storage and remove Cloudinary code/dependencies.
+2. Verify private media and booking notifications on the hosted services.
 3. Define delivery assignments, allowed transitions, and audit/event history.
 4. Build driver and operations workflows against that API.
 5. Add mapping/address resolution, delivery conversations, and offline sync.
@@ -62,3 +62,11 @@ Render PostgreSQL. Booking selections copy address values into the booking
 snapshot. PostgreSQL constraints and account row locks keep defaults and request
 replays consistent. Support replies and staff-only notes use separate tables.
 Operational delivery status remains independent of support status.
+
+## Media and booking email
+
+Django checks ownership before passing a processed image to private Supabase
+Storage and before creating a signed read grant. PostgreSQL stores the owner,
+purpose, object reference, metadata and attachment state. Booking email intent
+commits alongside the booking, and bounded operator-run processing records the
+provider outcome. The customer app does not handle provider credentials.

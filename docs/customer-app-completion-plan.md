@@ -45,8 +45,8 @@ Render PostgreSQL 18 remains the business database. Supabase is the chosen ident
 | --- | --- | --- | --- | --- |
 | Baseline tracking/photo fix | Merged | #52 | Passed: 98 tests | Pending confirmation |
 | 1. Reliable accounts and bookings | Merged (`1e60e80`) | [#53](https://github.com/GideonOB/senderplus-web/pull/53) | Local checks recorded below | Pending |
-| 2. Complete customer experience | Implemented for review (`c2fc5ee`) | [#54](https://github.com/GideonOB/senderplus-web/pull/54) | Local checks recorded below | Pending |
-| 3. Secure media and release readiness | Not started | — | Pending | Pending |
+| 2. Complete customer experience | Merged (`335b744`) | [#54](https://github.com/GideonOB/senderplus-web/pull/54) | Local checks recorded below | Pending |
+| 3. Secure media and release readiness | Implemented for review (`08d933c`) | [#55](https://github.com/GideonOB/senderplus-web/pull/55) | Local checks recorded below | Pending |
 
 For each batch, add the final commit, PR link, deployment identifier or URL, test results, remaining issues, and the date/person confirming hosted checks.
 
@@ -447,15 +447,28 @@ Follow the common instructions and finish customer media and release verificatio
 
 ### Batch 3 acceptance
 
+See the [customer release checklist](customer-release.md) for configuration,
+migration order and evidence required for pilot acceptance. Hosted cutover,
+mail delivery and physical-device evidence are pending.
+
+On 6 December 2026, 50 frontend unit tests, 19 Chromium scenarios with mocked
+services, and 72 Django tests on PostgreSQL 18 passed. Lint, builds in both
+Auth modes and migration checks passed. The PostgreSQL upgrade kept legacy
+photo references, address and support records, ownership and receipt replay.
+With 151 bookings, the dashboard used three queries (2.8 KB) and a paginated
+search used two queries (5.6 KB). The sampled support message page used three
+queries. npm audit and pip-audit reported no known vulnerabilities after the
+dependency updates. Marked checks below refer to local verification.
+
 - [ ] New parcel and profile photos use private Supabase Storage with verified access controls.
-- [ ] Another customer cannot retrieve or attach private media, including through direct API requests.
-- [ ] Expired URLs, oversized files, interrupted uploads and orphan cleanup have verified behavior.
+- [x] Django denies a foreign account’s media grant and rejects client-supplied attachment references. Direct hosted Storage permission checks remain pending.
+- [x] Mocked grant expiry, oversized files, interrupted uploads and orphan cleanup have verified local behavior.
 - [ ] Cloudinary removal follows a verified cutover; historical delivery records remain intact.
-- [ ] Booking notifications do not duplicate or lose bookings when sending fails.
+- [x] Failure and concurrency tests preserve bookings and avoid duplicate notification intents and normal concurrent sends.
 - [ ] The booking-email sender and retry mechanism are configured and tested, or explicitly remain blocked.
-- [ ] Security, dependency, performance and relevant PostgreSQL checks are recorded.
+- [x] Security, dependency, performance and relevant PostgreSQL checks are recorded.
 - [ ] Android Chrome and iPhone Safari results are recorded by a tester; automated tests alone do not satisfy this item.
-- [ ] Deployment, rollback/recovery and pending launch configuration are documented.
+- [x] Deployment, rollback/recovery and pending launch configuration are documented.
 - [ ] The customer pilot gate below passes before driver-app development begins.
 
 ## Final customer pilot gate

@@ -2,6 +2,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models, transaction
+from django.utils import timezone
 
 # Status lifecycle – same text as your FastAPI version
 STATUS_CHOICES = [
@@ -100,17 +101,12 @@ class Package(models.Model):
     )
     description = models.TextField(blank=True, null=True)
 
-    if getattr(settings, "USE_CLOUDINARY_STORAGE", False):
-        from cloudinary_storage.storage import MediaCloudinaryStorage
-
-        photo = models.ImageField(
-            upload_to="package_photos/",
-            storage=MediaCloudinaryStorage(),
-            blank=True,
-            null=True,
-        )
-    else:
-        photo = models.ImageField(upload_to="package_photos/", blank=True, null=True)
+    # Historical filename retained for unavailable-photo reporting, never opened.
+    photo = models.CharField(max_length=100, blank=True, null=True, editable=False)
+    private_photo = models.OneToOneField(
+        "PrivateMedia", on_delete=models.PROTECT, null=True, blank=True, editable=False,
+        related_name="parcel",
+    )
 
     status = models.CharField(
         max_length=50,
@@ -123,8 +119,7 @@ class Package(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.tracking_id:
-            # mimic your uuid4()[:8] style
-            self.tracking_id = str(uuid.uuid4())[:8]
+            self.tracking_id = uuid.uuid4().hex
         super().save(*args, **kwargs)
 
     @transaction.atomic
@@ -224,3 +219,51 @@ class SupportInternalNote(models.Model):
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, editable=False)
     message = models.TextField(max_length=4000)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class PrivateMedia(models.Model):
+    class Purpose(models.TextChoices):
+        PARCEL = "parcel", "Parcel photo"
+        PROFILE = "profile", "Profile photo"
+
+    class State(models.TextChoices):
+        PENDING = "pending", "Pending attachment"
+        ATTACHED = "attached", "Attached"
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    purpose = models.CharField(max_length=10, choices=Purpose.choices)
+    bucket = models.CharField(max_length=63)
+    path = models.CharField(max_length=100)
+    content_type = models.CharField(max_length=40)
+    byte_size = models.PositiveIntegerField()
+    state = models.CharField(max_length=10, choices=State.choices, default=State.PENDING)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["bucket", "path"], name="unique_private_storage_object"),
+        ]
+        indexes = [models.Index(fields=["updated_at"], name="private_media_age_idx")]
+
+
+class BookingEmail(models.Model):
+    class State(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        SENDING = "sending", "Sending"
+        ACCEPTED = "accepted", "Accepted by SMTP"
+        FAILED = "failed", "Failed"
+        UNCERTAIN = "uncertain", "Provider outcome uncertain"
+
+    booking = models.OneToOneField(Package, on_delete=models.CASCADE, related_name="confirmation_email")
+    recipient = models.EmailField()
+    state = models.CharField(max_length=12, choices=State.choices, default=State.QUEUED)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    next_attempt_at = models.DateTimeField(default=timezone.now)
+    lease = models.UUIDField(null=True)
+    lease_expires_at = models.DateTimeField(null=True)
+    last_error = models.CharField(max_length=40, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["state", "next_attempt_at", "id"], name="booking_email_due_idx")]
