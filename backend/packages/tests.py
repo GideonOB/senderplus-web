@@ -162,7 +162,7 @@ class PackageApiTests(TestCase):
         summary, = response.json()["results"]
         self.assertEqual(summary["tracking_id"], own_package.tracking_id)
         self.assertEqual(set(summary), {
-            "tracking_id", "package_name", "status", "status_display", "created_at", "updated_at",
+            "tracking_id", "package_name", "service", "status", "status_display", "created_at", "updated_at",
         })
 
         own_detail = self.get_detail(own_package)

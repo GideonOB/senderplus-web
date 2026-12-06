@@ -32,9 +32,11 @@ and the new hosted flows still need a controlled smoke test.
 | Admin | Existing package status-advance endpoint; no role-management API |
 
 Multiple roles are allowed. Legacy `is_staff` retains its package-status permission
-during migration. Delivery ownership, assignments, branch scope, allowed status
-transitions and operational audit events are separate work. Existing submit/track
-endpoints remain public in this phase; the delivery API is not yet launch-ready.
+during migration. The dashboard, deliveries, saved addresses and support history
+are scoped to the signed-in Django account. Staff support access uses explicit
+Django admin permissions. Guest tracking and the compatibility booking path are
+described in [Deliveries](deliveries.md). Assignments, branch scope and
+operational audit events remain separate work.
 
 ## Configure Supabase before activation
 

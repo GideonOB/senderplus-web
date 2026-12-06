@@ -8,6 +8,7 @@ const DESTINATIONS = new Set([
   "/deliveries",
   "/profile",
   "/support",
+  "/addresses",
 ]);
 
 export const getSafeNextPath = (next) => {
@@ -22,5 +23,6 @@ export const getSafeNextPath = (next) => {
 
   const pathname = next.split(/[?#]/, 1)[0];
   const isDeliveryDetail = /^\/deliveries\/[a-z0-9_-]{1,32}$/i.test(pathname);
-  return DESTINATIONS.has(pathname) || isDeliveryDetail ? next : "/home";
+  const isSupportDetail = /^\/support\/[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(pathname);
+  return DESTINATIONS.has(pathname) || isDeliveryDetail || isSupportDetail ? next : "/home";
 };

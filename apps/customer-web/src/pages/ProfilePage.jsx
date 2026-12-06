@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../authContext";
 import { apiFetch } from "../api";
 import { accountPhone } from "../phones";
 import femaleAvatar from "../assets/avatar2.png";
 import maleAvatar from "../assets/avatar1.png";
-import SettingsMenu from "../components/SettingsMenu";
+import CustomerLayout from "../components/CustomerLayout";
 
 const GHANA_REGIONS = [
   "Ahafo",
@@ -27,7 +27,6 @@ const GHANA_REGIONS = [
 ];
 
 const ProfilePage = () => {
-  const navigate = useNavigate();
   const location = useLocation();
   const { token, profile, refreshProfile, sendCode, changePassword, provider } = useAuth();
   const [form, setForm] = useState({
@@ -246,12 +245,7 @@ const ProfilePage = () => {
   };
 
   return (
-    <div className="auth-shell">
-      <div className="auth-orb auth-orb--blue" aria-hidden="true" />
-      <div className="auth-orb auth-orb--pink" aria-hidden="true" />
-      <div className="auth-orb auth-orb--violet" aria-hidden="true" />
-
-      <div className="auth-card w-full max-w-4xl p-7 md:p-9">
+    <CustomerLayout>
         <div className="mb-8 flex flex-col gap-5 rounded-2xl border border-white/60 bg-white/45 p-5 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-4">
             <div className="flex flex-col items-center gap-2">
@@ -301,16 +295,11 @@ const ProfilePage = () => {
             <div>
               <p className="auth-kicker">Customer profile</p>
               <h1 className="text-2xl font-bold text-slate-900">{displayName}</h1>
-              <p className="text-sm text-slate-600">{form.gender === "female" ? "Female" : "Male"}</p>
+              <p className="text-sm text-slate-600">{form.gender === "female" ? "Female" : form.gender === "male" ? "Male" : "Gender not set"}</p>
               <p className="mt-1 text-sm text-slate-500">{addressText}</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <button type="button" onClick={() => navigate("/home")} className="text-sm font-medium text-slate-600 underline underline-offset-4 transition hover:text-slate-900">
-              Back home
-            </button>
-            <SettingsMenu />
-          </div>
+
         </div>
 
         {message && <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{message}</div>}
@@ -346,7 +335,7 @@ const ProfilePage = () => {
               </div>
               <div>
                 <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">Gender</dt>
-                <dd className="mt-1 text-base text-slate-800">{form.gender === "female" ? "Female" : "Male"}</dd>
+                <dd className="mt-1 text-base text-slate-800">{form.gender === "female" ? "Female" : form.gender === "male" ? "Male" : "Gender not set"}</dd>
               </div>
               <div>
                 <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">Phone number</dt>
@@ -448,6 +437,7 @@ const ProfilePage = () => {
           )}
         </div>
 
+        <Link to="/addresses" className="plush-nav-link mt-4 inline-block">My addresses</Link>
         <div className="mt-8 border-t border-slate-200/80 pt-6">
           <h2 className="text-xl font-semibold text-slate-900">Change password</h2>
           <p className="mt-1 text-sm text-slate-600">Request a one-time code before changing your password.</p>
@@ -518,8 +508,7 @@ const ProfilePage = () => {
             </button>
           </form>
         </div>
-      </div>
-    </div>
+    </CustomerLayout>
   );
 };
 

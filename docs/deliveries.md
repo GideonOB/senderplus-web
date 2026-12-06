@@ -122,3 +122,75 @@ matching contact information. Keep the expanded schema on rollback. A pre-change
 API can misinterpret new doorstep states or nullable weights, and dropping new
 columns would lose booking data. Prefer a forward fix or verify a rollback
 against a staging copy with new-format data.
+
+## Dashboard, search and public refresh
+
+- `GET /dashboard` is private. Counts aggregate all owned records, with
+  `delivered` and `doorstep_delivered` counted as completed. Active and recent
+  lists each contain up to five records, ordered by creation time and ID newest first.
+- `GET /deliveries` supports optional `q` (up to 100 characters, exact tracking
+  code or case-insensitive substring of parcel name/description), `service`,
+  `status`, and `page`. Unknown service/status values return 400. Pages contain
+  20 records. Search, totals and ordering all use booking-account scope.
+  Responses add `service` to each summary and use an owner/creation index.
+- Public sharing uses `/track?code=<tracking-code>`. The public API continues
+  exposing the same five fields. Owner-only details and photo requests still
+  use the authenticated endpoints. A tracking page shows the current stage and
+  possible service stages. It has no event log.
+- Tracking status and open booking details check every 30 seconds while visible
+  and online. Checks are sequential, have a 15-second deadline and back off to
+  60 then 120 seconds after transient failures. Manual refresh is available.
+  Hidden/offline pages stop scheduling checks and resume on visibility or
+  reconnection. A transient failure can retain a marked stale result. Account,
+  route changes or access denial clear private results. The timestamp is the
+  recorded delivery update, independent of when the browser checked.
+
+## My addresses
+
+`GET /addresses` lists owned addresses, default first and then by label and ID,
+in pages of 20. `GET/PATCH/DELETE /addresses/<id>` are account-scoped. Create
+via `POST /addresses` with `Idempotency-Key: <uuid>` and JSON fields
+`label`, `contact_name`, `phone`, `address`, `town`, `region`, optional
+`ghana_post_gps`, `campus`, `hall`, `instructions` and `is_default`.
+The Ghana physical-contact validator is shared with bookings.
+
+Set a default explicitly. Updating it clears the former default atomically
+under an account row lock and a PostgreSQL unique constraint. Clearing or
+deleting a default leaves no default. The booking picker lists it first without
+preselecting it. Deleted rows are hidden and their address fields erased. Only
+receipt metadata is retained to prevent old requests recreating the address.
+
+With an owned `booking_code` and `booking_side` (`pickup` or `delivery`),
+the same account can save each side once; a retry of the original payload
+returns that row. Changed content for an already-saved side returns 409 and
+can be edited in My addresses. Deleted receipts return 410. Separate manual
+addresses with similar details are supported. Saved address selection copies
+editable values, including optional `pickup_region` or `delivery_region`.
+Editing a saved address or a booking form updates neither the other record
+nor the account profile.
+
+## Support
+
+`GET /help` is public and includes only configured channels.
+`GET/POST /support-requests` lists or creates private tickets.
+`GET /support-requests/<reference>` exposes the original request.
+`GET/POST /support-requests/<reference>/messages` lists or adds customer
+follow-ups. Lists are bounded to 20 per page. A ticket has a UUID reference,
+subject/category, message, customer-visible status and timestamps. An optional
+`tracking_id` must belong to the caller; it is required for cancellation
+or address-change requests. These requests have no side effect on the delivery.
+
+POST requires an account-scoped UUID in `Idempotency-Key`. Replays return the
+original ticket or message; changed content returns 409. Limits are five new
+tickets and twenty follow-ups per account per rolling hour. Successful retries
+do not count again. The web form retains failed text and the same key while
+open. After an interrupted session, check My support requests before starting
+a new ticket.
+
+Django admin requires staff-site access and the relevant Django model
+permissions. Assign `view_supportrequest`/`change_supportrequest` for
+triage, `view_supportmessage`/`add_supportmessage` for customer replies,
+and `view_supportinternalnote`/`add_supportinternalnote` for staff notes as
+appropriate. Requests can be searched by reference, subject or booking code.
+Customer replies and internal notes have separate tables, forms and access
+paths. Customer APIs serialize only public-to-the-customer fields and replies.

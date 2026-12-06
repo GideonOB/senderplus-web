@@ -1,7 +1,12 @@
 from django.urls import path
 
+from .customer_views import (
+    AddressCollection, AddressDetail, PublicSupportView, SupportCollection,
+    SupportMessagesView, SupportTicketView,
+)
 from .views import (
     AdvanceStatusView,
+    CustomerDashboardView,
     MyDeliveryDetailView,
     MyDeliveryListView,
     SubmitPackageView,
@@ -9,6 +14,13 @@ from .views import (
 )
 
 urlpatterns = [
+    path("dashboard", CustomerDashboardView.as_view()),
+    path("addresses", AddressCollection.as_view()),
+    path("addresses/<int:pk>", AddressDetail.as_view()),
+    path("help", PublicSupportView.as_view()),
+    path("support-requests", SupportCollection.as_view()),
+    path("support-requests/<uuid:ref>", SupportTicketView.as_view()),
+    path("support-requests/<uuid:ref>/messages", SupportMessagesView.as_view()),
     path("submit-package", SubmitPackageView.as_view(), name="submit-package"),
     path("track/<str:tracking_id>", TrackPackageView.as_view(), name="track-package"),
     path("deliveries", MyDeliveryListView.as_view(), name="my-deliveries"),

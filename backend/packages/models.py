@@ -39,6 +39,8 @@ class Package(models.Model):
     booking_role = models.CharField(max_length=20, choices=BookingRole.choices, blank=True, default="")
     pickup_area = models.CharField(max_length=120, blank=True, default="")
     delivery_area = models.CharField(max_length=120, blank=True, default="")
+    pickup_region = models.CharField(max_length=120, blank=True, default="")
+    delivery_region = models.CharField(max_length=120, blank=True, default="")
     campus = models.CharField(max_length=255, blank=True, default="")
     hall = models.CharField(max_length=255, blank=True, default="")
     transport_operator = models.CharField(max_length=255, blank=True, default="")
@@ -59,6 +61,7 @@ class Package(models.Model):
     request_fingerprint = models.CharField(max_length=64, blank=True, default="", editable=False)
 
     class Meta:
+        indexes = [models.Index(fields=["booked_by", "-created_at", "-id"], name="booking_owner_recent_idx")]
         constraints = [
             models.UniqueConstraint(fields=["booked_by", "idempotency_key"], name="unique_package_booking_request"),
         ]
@@ -134,3 +137,90 @@ class Package(models.Model):
         self.status = order[order.index(current.status) + 1]
         self.save(update_fields=["status", "updated_at"])
         return True
+
+
+TERMINAL_STATUSES = ("delivered", "doorstep_delivered")
+
+
+class SavedAddress(models.Model):
+    class BookingSide(models.TextChoices):
+        PICKUP = "pickup", "Pickup"
+        DELIVERY = "delivery", "Delivery"
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    label = models.CharField(max_length=80)
+    contact_name = models.CharField(max_length=255)
+    phone = models.CharField(max_length=20)
+    address = models.CharField(max_length=255)
+    town = models.CharField(max_length=120)
+    region = models.CharField(max_length=120)
+    ghana_post_gps = models.CharField(max_length=40, blank=True)
+    campus = models.CharField(max_length=255, blank=True)
+    hall = models.CharField(max_length=255, blank=True)
+    instructions = models.CharField(max_length=500, blank=True)
+    is_default = models.BooleanField(default=False)
+    removed = models.BooleanField(default=False, editable=False)
+    booking = models.ForeignKey(Package, on_delete=models.SET_NULL, null=True, editable=False)
+    booking_side = models.CharField(max_length=10, choices=BookingSide.choices, blank=True)
+    request_key = models.UUIDField(editable=False)
+    request_digest = models.CharField(max_length=64, editable=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "request_key"], name="unique_address_request"),
+            models.UniqueConstraint(fields=["owner", "booking", "booking_side"], name="unique_address_booking_side"),
+            models.UniqueConstraint(fields=["owner"], condition=models.Q(is_default=True), name="unique_default_saved_address"),
+        ]
+
+
+class SupportRequest(models.Model):
+    class Category(models.TextChoices):
+        DELIVERY = "delivery", "Delivery question"
+        CHANGE = "address_change", "Address change request for review"
+        CANCEL = "cancellation", "Cancellation request for review"
+        ACCOUNT = "account", "Account help"
+        OTHER = "other", "Other"
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        REVIEW = "in_review", "In review"
+        RESOLVED = "resolved", "Resolved"
+
+    reference = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    booking = models.ForeignKey(Package, on_delete=models.SET_NULL, null=True, blank=True)
+    subject = models.CharField(max_length=160)
+    category = models.CharField(max_length=20, choices=Category.choices)
+    message = models.TextField(max_length=4000)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    request_key = models.UUIDField(editable=False)
+    request_digest = models.CharField(max_length=64, editable=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "request_key"], name="unique_support_request_key"),
+        ]
+        indexes = [models.Index(fields=["owner", "-updated_at", "-id"], name="support_owner_recent_idx")]
+
+
+class SupportMessage(models.Model):
+    ticket = models.ForeignKey(SupportRequest, on_delete=models.CASCADE, related_name="messages")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, editable=False)
+    from_staff = models.BooleanField(default=False, editable=False)
+    message = models.TextField(max_length=4000)
+    created_at = models.DateTimeField(auto_now_add=True)
+    request_key = models.UUIDField(null=True, editable=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["ticket", "request_key"], name="unique_support_message_key"),
+        ]
+
+
+class SupportInternalNote(models.Model):
+    ticket = models.ForeignKey(SupportRequest, on_delete=models.CASCADE, related_name="internal_notes")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, editable=False)
+    message = models.TextField(max_length=4000)
+    created_at = models.DateTimeField(auto_now_add=True)

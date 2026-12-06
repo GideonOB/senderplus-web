@@ -281,3 +281,45 @@ html[data-theme="forest"] .plush-legend {
   color: var(--app-text);
   background: color-mix(in srgb, var(--card-bg) 60%, #fda4af 40%);
 }
+
+.customer-nav-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.customer-nav-link[aria-current="page"],
+.customer-status {
+  background: #77c4e0;
+  color: #142a35;
+}
+
+.customer-error {
+  color: #b22222;
+  background: #fff5f5;
+  border-color: #b22222;
+}
+
+.customer-nav :focus-visible,
+.plush-card :focus-visible {
+  outline: 3px solid #18677f;
+  outline-offset: 2px;
+}
+
+@media print {
+  .customer-nav {
+    display: none !important;
+  }
+
+  .plush-shell,
+  .plush-card {
+    color: #111 !important;
+    background: #fff !important;
+    box-shadow: none !important;
+    border: 0 !important;
+  }
+
+  .plush-fieldset {
+    break-inside: avoid;
+  }
+}

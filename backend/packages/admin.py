@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Package
+from .models import Package, SupportInternalNote, SupportMessage, SupportRequest
 
 
 @admin.register(Package)
@@ -22,3 +22,44 @@ class PackageAdmin(admin.ModelAdmin):
     def advance_status_action(self, request, queryset):
         for package in queryset:
             package.advance_status()
+
+
+class SupportReplyInline(admin.TabularInline):
+    model = SupportMessage
+    fields = ("message", "from_staff", "author", "created_at")
+    readonly_fields = ("from_staff", "author", "created_at")
+    can_delete = False
+    extra = 0
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+class SupportNoteInline(SupportReplyInline):
+    model = SupportInternalNote
+    fields = ("message", "author", "created_at")
+    readonly_fields = ("author", "created_at")
+
+
+@admin.register(SupportRequest)
+class SupportAdmin(admin.ModelAdmin):
+    list_display = ("reference", "subject", "category", "status", "updated_at")
+    list_filter = ("category", "status")
+    search_fields = ("reference", "subject", "booking__tracking_id")
+    readonly_fields = ("reference", "owner", "booking", "subject", "category", "message", "created_at", "updated_at")
+    inlines = [SupportReplyInline, SupportNoteInline]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def save_formset(self, request, form, formset, change):
+        for entry in formset.save(commit=False):
+            if not entry._state.adding:
+                continue
+            entry.author = request.user
+            if isinstance(entry, SupportMessage):
+                entry.from_staff = True
+            entry.save()

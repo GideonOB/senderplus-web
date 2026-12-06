@@ -90,3 +90,33 @@ for current file locations or feature status.
 5. Use a staff test account for the two service-specific status sequences.
    Verify customers cannot change status. Record mobile device, browser and
    network evidence before marking hosted acceptance complete.
+
+## Prompt 2 rollout and hosted smoke test
+
+1. Apply `packages.0004_customer_experience` and `packages.0005_booking_regions`
+   on Render before shipping the API. Deploy the frontend after API health
+   checks. The migrations add private address/support tables, constraints,
+   indexes and optional region fields. Keep the expanded schema on rollback
+   to retain saved addresses and support conversations. An older frontend can
+   continue using Prompt 1 endpoints. A Prompt 2 frontend needs the new API.
+2. Optional Render environment variables are `CUSTOMER_SUPPORT_PHONE`
+   (`<confirmed international phone>`), `CUSTOMER_SUPPORT_EMAIL`
+   (`<confirmed mailbox>`) and `CUSTOMER_SUPPORT_HOURS`
+   (`<confirmed hours and timezone>`). Leave unknown channels empty.
+   Assign the Django support permissions documented in [Deliveries](deliveries.md#support)
+   only to authorized staff. Actual coverage, response hours and commercial
+   cancellation/refund rules remain operator decisions.
+3. Carry forward the [Prompt 1 hosted smoke test](#prompt-1-hosted-smoke-test),
+   including actual Supabase recovery email, account linking, both service and
+   booking roles, unknown weight, retries and private photo access.
+4. Confirm a test customer sees only their dashboard counts and filtered
+   deliveries. Save the pickup and delivery addresses separately, retry a save,
+   set/delete a default and reuse an address for each service. Check that
+   existing booking snapshots and the profile retain their original values.
+5. Open a copied tracking link signed out. Check both stage sets, the recorded
+   update timestamp, an interrupted refresh, the print layout and private data
+   denial using a second account. Exercise the clipboard/share fallback.
+6. Create and retry a support request, add a follow-up and have authorized
+   staff reply and record a separate internal note. Verify only the reply
+   reaches the customer. Check cancellation/address-change requests leave the
+   booking unchanged. Record actual device, browser and network evidence.
