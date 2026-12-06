@@ -126,7 +126,7 @@ without a separate recovery plan.
   for five minutes; account for Supabase's caches during key rotation.
 - Staff MFA and email-change/account-deletion synchronization remain pre-launch work.
 - Signup metadata seeds validated profile fields once; later edits stay in Django.
-- Cloudinary/profile uploads remain until the private Storage integration.
+- Private-photo grants are issued by Django and scoped to the current booking or profile account.
 
 Run `npm run test:customer`, `python scripts/test_backend.py`, `npm run lint`, and
 build each provider mode. For browser checks, install Chromium with
@@ -170,3 +170,13 @@ normalizes it, while unrelated edits can leave older formats untouched.
 - [Redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls)
 - [Password reset API](https://supabase.com/docs/reference/javascript/auth-resetpasswordforemail)
 - [PKCE flow](https://supabase.com/docs/guides/auth/sessions/pkce-flow)
+
+## Private profile photos
+
+`POST /auth/profile/photo` replaces the signed-in account’s photo with one
+multipart `profile_picture`. `GET /auth/profile/photo` issues a short-lived
+read grant and `DELETE /auth/profile/photo` detaches the image. The profile
+returns `profile_photo_state`, and the historical URL field returns null.
+Regular profile edits use `PATCH /auth/profile`. Booking SMTP is independent
+of both legacy Django verification mail and Supabase recovery mail. See
+[Customer release](customer-release.md) for operations and rollout.

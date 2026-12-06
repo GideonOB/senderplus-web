@@ -1,4 +1,6 @@
 from django.urls import path
+
+from packages.media_views import ProfilePhotoView
 from .supabase_views import LinkSupabaseIdentityView, SupabaseSessionView
 
 from .views import (
@@ -11,6 +13,7 @@ from .views import (
 )
 
 urlpatterns = [
+    path("profile/photo", ProfilePhotoView.as_view(), name="profile-photo"),
     path("session", SupabaseSessionView.as_view(), name="auth-session"),
     path("link-supabase", LinkSupabaseIdentityView.as_view(), name="auth-link-supabase"),
     path("signup", SignupView.as_view(), name="auth-signup"),

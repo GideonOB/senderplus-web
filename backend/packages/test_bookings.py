@@ -1,6 +1,5 @@
 from base64 import b64decode
 from concurrent.futures import ThreadPoolExecutor
-from tempfile import TemporaryDirectory
 from threading import Barrier
 from unittest import skipUnless
 from uuid import uuid4
@@ -12,6 +11,7 @@ from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
+from .media_test_support import mocked_storage
 from .models import Package
 
 User = get_user_model()
@@ -95,7 +95,7 @@ class BookingTests(TestCase):
 
     def test_replay_conflict_photo_and_receipt_isolation(self):
         key = uuid4()
-        with TemporaryDirectory() as local_media, override_settings(MEDIA_ROOT=local_media):
+        with mocked_storage() as upload:
             def photo(content):
                 return {"photo": SimpleUploadedFile("parcel.gif", content, content_type="image/gif")}
 
@@ -108,7 +108,7 @@ class BookingTests(TestCase):
             self.assertEqual(edited.status_code, 409, edited.data)
             self.assertEqual(replaced.status_code, 409, replaced.data)
             self.assertEqual(Package.objects.count(), 1)
-            self.assertEqual(len(Package._meta.get_field("photo").storage.listdir("package_photos")[1]), 1)
+            self.assertEqual(upload.call_count, 1)
             receipt = self.client.get("/submit-package", HTTP_IDEMPOTENCY_KEY=str(key))
             self.assertEqual(receipt.data, first.data)
             self.client.force_authenticate(self.other)
@@ -160,10 +160,10 @@ class ConcurrentBookingTests(TransactionTestCase):
             finally:
                 connections.close_all()
 
-        with TemporaryDirectory() as local_media, override_settings(MEDIA_ROOT=local_media):
+        with mocked_storage() as upload:
             with ThreadPoolExecutor(max_workers=2) as pool:
                 results = list(pool.map(lambda _: send(), range(2)))
             self.assertEqual(results[0][0], 200, results)
             self.assertEqual(results[0], results[1])
             self.assertEqual(Package.objects.count(), 1)
-            self.assertEqual(len(Package._meta.get_field("photo").storage.listdir("package_photos")[1]), 1)
+            self.assertEqual(upload.call_count, 1)

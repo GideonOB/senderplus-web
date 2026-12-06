@@ -42,7 +42,7 @@ function BookingPhoto({ trackingId }) {
     <section aria-label="Your package photo" className="mt-6 space-y-3 border-t border-slate-200/80 pt-5">
       <h2 className="font-semibold text-slate-900">Package photo</h2>
       {result.stale && <RequestError retry={retry}>The last available photo is shown. Automatic refresh is temporarily unavailable.</RequestError>}
-      <PackagePhoto photoUrl={delivery.photo_url} />
+      <PackagePhoto photoUrl={delivery.photo_url} state={delivery.photo_state} accessPath={`${path}/photo`} />
       <p className="text-xs text-slate-600">Only visible here to the account that booked this delivery.</p>
       <Link to={path} className="plush-nav-link inline-block text-sm">View delivery details</Link>
     </section>

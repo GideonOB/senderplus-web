@@ -1,6 +1,5 @@
 from base64 import b64decode
 from datetime import timedelta
-from tempfile import TemporaryDirectory
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -13,6 +12,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import UserRole
 
+from .media_test_support import mocked_storage
 from .models import Package, STATUS_ORDER
 
 
@@ -97,22 +97,26 @@ class PackageApiTests(TestCase):
             b64decode("R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="),
             content_type="image/gif",
         )
-        with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+        with mocked_storage() as upload:
             response = self.client.post(
                 "/submit-package", self.payload | {"photo": photo}, format="multipart"
             )
             self.assertEqual(response.status_code, 200)
             package = Package.objects.get(tracking_id=response.json()["tracking_id"])
-            self.assertTrue(package.photo.storage.exists(package.photo.name))
+            self.assertEqual(upload.call_count, 1)
+            self.assertIsNotNone(package.private_photo_id)
             detail = self.get_detail(package)
             self.assertEqual(detail.status_code, 200)
-            self.assertEqual(detail.json()["photo_url"], package.photo.url)
+            self.assertIsNone(detail.json()["photo_url"])
+            self.assertEqual(detail.json()["photo_state"], "available")
+            self.assertEqual(self.client.get(f"/deliveries/{package.tracking_id}/photo").status_code, 200)
             self.assertIn("no-store", detail.headers["Cache-Control"])
             public = self.client.get(f"/track/{package.tracking_id}").json()
             self.assertNotIn("photo", public)
             self.assertNotIn("photo_url", public)
             self.authenticate_as(self.bob)
             self.assertEqual(self.get_detail(package).status_code, 404)
+            self.assertEqual(self.client.get(f"/deliveries/{package.tracking_id}/photo").status_code, 404)
 
     def test_deleting_booking_account_preserves_delivery(self):
         package = self.create_package(booked_by=self.alice)

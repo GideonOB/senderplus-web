@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Package, SupportInternalNote, SupportMessage, SupportRequest
+from .models import BookingEmail, Package, SupportInternalNote, SupportMessage, SupportRequest
 
 
 @admin.register(Package)
@@ -63,3 +63,21 @@ class SupportAdmin(admin.ModelAdmin):
             if isinstance(entry, SupportMessage):
                 entry.from_staff = True
             entry.save()
+
+
+@admin.register(BookingEmail)
+class BookingEmailAdmin(admin.ModelAdmin):
+    list_display = ("booking", "state", "attempts", "next_attempt_at", "last_error")
+    list_filter = ("state",)
+    search_fields = ("booking__tracking_id",)
+    fields = ("booking", "state", "attempts", "next_attempt_at", "last_error", "created_at", "updated_at")
+    readonly_fields = fields
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

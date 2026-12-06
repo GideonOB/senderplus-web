@@ -36,7 +36,8 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
     last_name = serializers.CharField(source="user.last_name", required=False, allow_blank=True, max_length=150)
     username = serializers.CharField(source="user.username", read_only=True)
     email = serializers.EmailField(source="user.email", read_only=True)
-    profile_picture = serializers.ImageField(required=False, allow_null=True)
+    profile_picture = serializers.SerializerMethodField()
+    profile_photo_state = serializers.SerializerMethodField()
     phone_number = serializers.CharField(required=False, max_length=40, allow_blank=True)
 
     class Meta:
@@ -55,9 +56,17 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
             "ghana_post_gps",
             "address",
             "profile_picture",
+            "profile_photo_state",
             "email_verified",
         ]
         read_only_fields = ["email_verified"]
+
+    def get_profile_picture(self, instance):
+        return None
+
+    def get_profile_photo_state(self, instance):
+        from packages.private_media import photo_state
+        return photo_state(instance, "profile_picture")
 
     def get_roles(self, instance):
         return list(instance.user.senderplus_roles.order_by("role").values_list("role", flat=True))
@@ -78,7 +87,8 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
         if "last_name" in user_data:
             user.last_name = user_data["last_name"]
 
-        instance.save()
+        if validated_data:
+            instance.save(update_fields=[*validated_data, "updated_at"])
         user.save(update_fields=["first_name", "last_name"])
         return instance
 

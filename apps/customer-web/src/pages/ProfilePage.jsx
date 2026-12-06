@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../authContext";
 import { apiFetch } from "../api";
@@ -6,6 +6,9 @@ import { accountPhone } from "../phones";
 import femaleAvatar from "../assets/avatar2.png";
 import maleAvatar from "../assets/avatar1.png";
 import CustomerLayout from "../components/CustomerLayout";
+import PackagePhoto from "../components/PackagePhoto";
+import { useDeliveryRequest } from "../hooks/useDeliveryRequest";
+import { photoPolicy } from "../photoPolicy";
 
 const GHANA_REGIONS = [
   "Ahafo",
@@ -28,7 +31,7 @@ const GHANA_REGIONS = [
 
 const ProfilePage = () => {
   const location = useLocation();
-  const { token, profile, refreshProfile, sendCode, changePassword, provider } = useAuth();
+  const { token, userId, profile, refreshProfile, sendCode, changePassword, provider } = useAuth();
   const [form, setForm] = useState({
     first_name: "",
     last_name: "",
@@ -40,7 +43,10 @@ const ProfilePage = () => {
     ghana_post_gps: "",
   });
   const [pictureFile, setPictureFile] = useState(null);
-  const [picturePreview, setPicturePreview] = useState("");
+  const [photoRevision, setPhotoRevision] = useState(0);
+  const photoBusy = useRef(false);
+  const { result: mediaPolicy } = useDeliveryRequest("/media-policy", { publicRequest: true });
+  const photos = photoPolicy(mediaPolicy?.data);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -68,7 +74,6 @@ const ProfilePage = () => {
       region: data.region || "",
       ghana_post_gps: data.ghana_post_gps || "",
     });
-    setPicturePreview(data.profile_picture || "");
   };
 
   useEffect(() => {
@@ -91,7 +96,6 @@ const ProfilePage = () => {
     return bits.length ? bits.join(", ") : "Address not set";
   }, [form.street, form.city, form.region]);
   const fallbackAvatar = form.gender === "female" ? femaleAvatar : maleAvatar;
-  const profileImageSrc = localPicturePreview || picturePreview || fallbackAvatar;
 
   useEffect(
     () => () => {
@@ -154,45 +158,37 @@ const ProfilePage = () => {
     }
   };
 
-  const onSubmitProfilePhoto = async () => {
-    if (!pictureFile) {
-      setError("Please choose a photo first.");
-      return;
-    }
-
+  async function saveProfilePhoto(remove = false) {
+    if (photoBusy.current || (!remove && !pictureFile)) return;
+    photoBusy.current = true;
     setSaving(true);
     setError("");
     setMessage("");
-
     try {
       const payload = new FormData();
-      payload.append("profile_picture", pictureFile);
-
-      const res = await apiFetch(
-        "/auth/profile",
-        {
-          method: "PATCH",
-          body: payload,
-        },
-        token
-      );
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.detail || "Failed to update profile photo.");
+      if (!remove) payload.append("profile_picture", pictureFile);
+      const response = await apiFetch("/auth/profile/photo", {
+        method: remove ? "DELETE" : "POST", body: remove ? undefined : payload,
+        signal: AbortSignal.timeout(20000),
+      }, token, userId);
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.profile_picture?.[0] || data.detail || "Could not update the profile photo.");
       }
-
       setPictureFile(null);
-      const updatedProfile = await refreshProfile();
-      if (updatedProfile) hydrateForm(updatedProfile);
+      setPhotoRevision(value => value + 1);
       setIsEditingPhoto(false);
-      setMessage("Profile photo updated successfully.");
-    } catch (err) {
-      setError(err.message || "Update failed.");
+      await refreshProfile();
+      setMessage(remove ? "Profile photo removed." : "Profile photo updated.");
+    } catch (failure) {
+      setError(failure.name === "TimeoutError" || failure.name === "TypeError"
+        ? "Photo request interrupted. Open your profile to check the result or try again."
+        : failure.message);
     } finally {
+      photoBusy.current = false;
       setSaving(false);
     }
-  };
+  }
 
   const onCancelProfileEdit = () => {
     if (profile) hydrateForm(profile);
@@ -202,7 +198,6 @@ const ProfilePage = () => {
 
   const onCancelPhotoEdit = () => {
     setPictureFile(null);
-    setPicturePreview(profile?.profile_picture || "");
     setError("");
     setIsEditingPhoto(false);
   };
@@ -249,7 +244,12 @@ const ProfilePage = () => {
         <div className="mb-8 flex flex-col gap-5 rounded-2xl border border-white/60 bg-white/45 p-5 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-4">
             <div className="flex flex-col items-center gap-2">
-              <img src={profileImageSrc} alt={`${displayName} profile`} className="h-20 w-20 rounded-2xl border border-slate-200 object-cover shadow-sm" />
+              {localPicturePreview || profile?.profile_photo_state !== "available"
+                ? <img src={localPicturePreview || fallbackAvatar} alt={localPicturePreview ? "Selected profile photo preview" : `${displayName} profile`}
+                    className="h-20 w-20 rounded-2xl border object-cover" />
+                : <PackagePhoto key={photoRevision} state="available" accessPath="/auth/profile/photo" alt={`${displayName} profile photo`}
+                    className="h-20 w-20 rounded-2xl border object-cover" />}
+              {profile?.profile_photo_state === "unavailable" && !localPicturePreview && <p>The historical photo is unavailable.</p>}
               {!isEditingPhoto ? (
                 <button
                   type="button"
@@ -268,18 +268,30 @@ const ProfilePage = () => {
                     id="profile_picture"
                     className="auth-input text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-sky-100 file:px-2 file:py-1 file:text-sky-700"
                     type="file"
-                    accept="image/*"
-                    onChange={(e) => setPictureFile(e.target.files?.[0] || null)}
+                    accept={photos.accept}
+                    aria-label="Choose profile photo"
+                    aria-describedby="profile-photo-help"
+                    disabled={saving}
+                    onChange={(event) => {
+                      const selected = event.target.files?.[0] || null;
+                      const failure = photos.error(selected);
+                      setError(failure);
+                      setPictureFile(failure ? null : selected);
+                    }}
                   />
-                  <div className="flex gap-2">
+                  <p id="profile-photo-help" className="text-sm">{photos.description}</p>
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={onSubmitProfilePhoto}
-                      disabled={saving}
+                      onClick={() => saveProfilePhoto()}
+                      disabled={saving || !pictureFile}
                       className="rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-70"
                     >
-                      {saving ? "Saving..." : "Save Photo"}
+                      {saving ? "Processing photo…" : "Save photo"}
                     </button>
+                    {profile?.profile_photo_state !== "none" && profile?.profile_photo_state && (
+                      <button type="button" className="plush-nav-link" onClick={() => saveProfilePhoto(true)} disabled={saving}>Remove saved photo</button>
+                    )}
                     <button
                       type="button"
                       onClick={onCancelPhotoEdit}
@@ -302,8 +314,8 @@ const ProfilePage = () => {
 
         </div>
 
-        {message && <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{message}</div>}
-        {error && <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>}
+        {message && <div role="status" className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{message}</div>}
+        {error && <div role="alert" className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>}
 
         <div className="rounded-2xl border border-slate-200/80 bg-white/70 p-5">
           <div className="mb-4 flex items-center justify-between">

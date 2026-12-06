@@ -13,16 +13,15 @@ env = {
     "DEBUG": "true",
     "DATABASE_URL": "",
     "EMAIL_BACKEND": "django.core.mail.backends.locmem.EmailBackend",
-    "CLOUDINARY_CLOUD_NAME": "",
-    "CLOUDINARY_API_KEY": "",
-    "CLOUDINARY_API_SECRET": "",
+    "SUPABASE_STORAGE_SECRET_KEY": "",
+    "SUPABASE_MEDIA_BUCKET": "",
     "SUPABASE_AUTH_ENABLED": "false",
     "SUPABASE_URL": "",
     "SUPABASE_PUBLISHABLE_KEY": "",
 }
 
 result = subprocess.run(
-    [sys.executable, "manage.py", "test", "-v", "1"],
+    [sys.executable, "manage.py", "test", "--settings=senderplus_core.test_settings", "-v", "1"],
     cwd=backend,
     env=env,
     check=False,

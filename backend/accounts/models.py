@@ -28,7 +28,11 @@ class CustomerProfile(models.Model):
     region = models.CharField(max_length=120, blank=True, default="")
     ghana_post_gps = models.CharField(max_length=40, blank=True, default="")
     gender = models.CharField(max_length=10, choices=GENDER_CHOICES, blank=True, default="")
-    profile_picture = models.ImageField(upload_to="profiles/", blank=True, null=True)
+    profile_picture = models.CharField(max_length=100, blank=True, null=True, editable=False)
+    private_photo = models.OneToOneField(
+        "packages.PrivateMedia", on_delete=models.PROTECT, null=True, blank=True, editable=False,
+        related_name="avatar",
+    )
     address = models.CharField(max_length=255, blank=True)
     email_verified = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)

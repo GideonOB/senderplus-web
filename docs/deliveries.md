@@ -194,3 +194,16 @@ and `view_supportinternalnote`/`add_supportinternalnote` for staff notes as
 appropriate. Requests can be searched by reference, subject or booking code.
 Customer replies and internal notes have separate tables, forms and access
 paths. Customer APIs serialize only public-to-the-customer fields and replies.
+
+## Private photo grants and booking confirmation emails
+
+Private booking details add `photo_state` and `booking_email_state`. The old
+photo fields return null. The booking account can request a temporary grant
+using `GET /deliveries/{tracking_id}/photo`. Public tracking continues to
+expose the original five fields. New bookings receive 32-character random
+tracking codes. Existing codes and direct links remain valid.
+
+Guests can still submit older-format bookings without photos. Attaching an
+image requires authentication. Multipart validation uses the limits exposed
+at `GET /media-policy`. Receipts contain stable tracking data only. See
+[Customer release](customer-release.md) for storage, email and cleanup operations.

@@ -7,6 +7,7 @@ from accounts.phones import normalize_ghana_phone
 from accounts.serializers import GHANA_REGIONS
 
 from .models import Package
+from .private_media import photo_state
 
 
 BOOKING_FIELDS = [
@@ -18,6 +19,8 @@ BOOKING_FIELDS = [
 
 
 class PackageCreateSerializer(serializers.ModelSerializer):
+    photo = serializers.FileField(required=False, allow_null=True, write_only=True)
+
     class Meta:
         model = Package
         fields = [
@@ -132,6 +135,9 @@ class PackageSummarySerializer(serializers.ModelSerializer):
 class PackageDetailSerializer(serializers.ModelSerializer):
     status_display = serializers.SerializerMethodField()
     photo_url = serializers.SerializerMethodField()
+    photo = serializers.SerializerMethodField()
+    photo_state = serializers.SerializerMethodField()
+    booking_email_state = serializers.SerializerMethodField()
 
     class Meta:
         model = Package
@@ -152,6 +158,8 @@ class PackageDetailSerializer(serializers.ModelSerializer):
             "description",
             "photo",
             "photo_url",
+            "photo_state",
+            "booking_email_state",
             "status",
             "status_display",
             "created_at",
@@ -162,6 +170,14 @@ class PackageDetailSerializer(serializers.ModelSerializer):
         return obj.get_status_display()
 
     def get_photo_url(self, obj):
-        if obj.photo:
-            return obj.photo.url
         return None
+
+    def get_photo(self, obj):
+        return None
+
+    def get_photo_state(self, obj):
+        return photo_state(obj, "photo")
+
+    def get_booking_email_state(self, obj):
+        notification = getattr(obj, "confirmation_email", None)
+        return notification.state if notification else None
