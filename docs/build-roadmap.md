@@ -16,6 +16,20 @@ and tracking. Hosted verification of the new photo display remains to be recorde
 Private Supabase Storage is still planned; Cloudinary code remains present.
 The baseline section below describes the historical pre-milestone-1 state.
 
+## Customer scope clarification — 6 December 2026
+
+The customer build must support **bus-station-to-campus and general doorstep delivery**. Sender+ serves students, small businesses and everyday customers in supported Ghanaian areas. High-school delivery is deferred and is not a prerequisite for this customer pilot or launch.
+
+Both sender and recipient may book with correct physical pickup/drop-off details. An optional booking-for-someone-else choice supports third-party coordination. The authenticated account owns the booking regardless of this choice; it does not change Django authorization roles.
+
+Signup requires name, email, password and phone, with gender optional and addresses collected at booking. International account contacts are allowed; physical pickup and delivery each need a reachable Ghana contact.
+
+Weight may be unknown. Collect item examples, approximate packed size and parcel count, with optional photo/dimensions/handling notes and an actionable staff clarification path. Do not infer measured weight or guarantee a vehicle from an item category. Require estimated total contents value in GHS for new bookings.
+
+Customers can explicitly save pickup and/or delivery addresses after a booking into their private address book, label them and choose defaults. Do not automatically overwrite a profile/home address. Existing bookings keep address/contact snapshots.
+
+The [customer completion plan](customer-app-completion-plan.md#confirmed-product-direction--6-december-2026) contains the detailed decisions and implementation guidance. Batch 1 includes the necessary service-aware booking/status foundation; Batch 2 adds address saving and reuse. The broader driver/custody milestones below remain deferred until customer readiness.
+
 ## Outcome and release boundaries
 
 Deliver three independently released clients using one Django API:
@@ -185,7 +199,7 @@ Acceptance: staff can operate a shift without database edits; customers can unde
 Work:
 - Confirm launch pricing, service areas, pickup windows, cancellation/refund rules and permitted goods.
 - If online payment is required, select a Ghana-capable provider after current fee/settlement research; implement server-verified webhooks, idempotency and reconciliation. Until then label manual payment honestly.
-- Decide high-school parcel inspection and institutional handover requirements before offering that service; avoid collecting unnecessary student details.
+- High-school delivery is deferred beyond the current build and pilot. If commissioned later, define inspection and institutional handover requirements in a separate scope; do not add high-school fields or launch gates now.
 - Configure hosted auth/email, restricted API origins, production secrets and separate testing data.
 - Complete the email-provider launch checklist below before public web or mobile release; Gmail SMTP is a temporary testing setup.
 - Add error monitoring, structured logs, request IDs, health checks and alert ownership.

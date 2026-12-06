@@ -1,6 +1,7 @@
 # Customer app completion plan: three implementation prompts
 
 Created: 5 December 2026  
+Product decisions updated: 6 December 2026  
 Repository: GideonOB/senderplus-web  
 Baseline: main commit `0afaa1b6620e934d6e794ceaa970baf6a642370d` (merged PR #52)  
 Current priority: complete and verify the customer web app before starting the driver app.
@@ -49,12 +50,60 @@ Render PostgreSQL 18 remains the business database. Supabase is the chosen ident
 
 For each batch, add the final commit, PR link, deployment identifier or URL, test results, remaining issues, and the date/person confirming hosted checks.
 
+## Confirmed product direction — 6 December 2026
+
+These decisions come from Gideon's latest clarification and govern all three prompts. The detailed interaction choices below are implementation recommendations, not claims that the features already exist.
+
+| Area | Confirmed direction |
+| --- | --- |
+| Services | Support bus-station-to-campus delivery and general doorstep delivery. High-school delivery is outside this build and pilot. |
+| Audience | A general delivery platform for customers in supported Ghanaian areas, with particular attention to students, small businesses, shops and online/social-media sellers. Do not make university attendance or business ownership a condition of booking. |
+| Who can book | Either the sender or the recipient may create a booking with accurate pickup and delivery details. The signed-in account owns the booking. |
+| Phone contacts | Allow international account contact numbers. Require a reachable Ghana contact for each physical pickup and delivery; that contact need not be the account holder. |
+| Signup | Require name, email, password and phone. Gender is optional. Collect delivery addresses during booking rather than requiring an address to create an account. |
+| Weight | Accept either a positive weight in kilograms or an explicit “I don't know the weight” choice. Unknown weight is not zero and must not become a guessed measured weight. |
+| Parcel value | Require an estimated total contents value in GHS for new bookings. Label it separately from the delivery charge. Preserve older records with missing values. |
+| Reusable addresses | Let customers choose to save addresses after their first or later bookings and reuse them. Do not silently make a booking address the account's home or default address. |
+
+### Service-aware booking and tracking
+
+Offer a service choice before the address questions. Bus-to-campus needs the actual collection station/pickup location and reachable collection contact, plus campus/hall/drop-off details. Collect operator, parcel reference and expected arrival details when known. A sender's original address is not necessarily the station where Sender+ must collect the parcel.
+
+Doorstep needs actual pickup and delivery locations and their contacts. Campus-only fields and milestones must not appear as required steps for ordinary doorstep deliveries. Support service-appropriate initial statuses and customer labels, with an explicit compatibility approach for existing bus-to-campus records. Customers still cannot advance operational status.
+
+The public website's current source positions Sender+ around students, businesses and everyday senders, with delivery within supported Ghanaian regions. Its student examples include terminal-to-campus collection and bags/foodstuffs; its business examples include shops, WhatsApp/Instagram sellers and repeat orders. Use those examples and a general platform voice without treating marketing wording as verified coverage, prices or delivery guarantees.
+
+Source reviewed: [website homepage](https://github.com/GideonOB/SenderPlus-Website/blob/9532c38dff6b6270f0f080ba5db43d469e4cb407/src/app/page.tsx), [students](https://github.com/GideonOB/SenderPlus-Website/blob/9532c38dff6b6270f0f080ba5db43d469e4cb407/src/app/students/page.tsx), [business](https://github.com/GideonOB/SenderPlus-Website/blob/9532c38dff6b6270f0f080ba5db43d469e4cb407/src/app/business/page.tsx). The live website could not be retrieved during this review, so these are source-content findings, not a hosted-page verification. Geography and available routes remain configurable; do not infer nationwide or inter-regional service from the general platform scope.
+
+### Recommended unknown-weight flow
+
+When a customer selects unknown weight, show a short guided description:
+
+- **Closest contents:** documents/books, clothes/shoes, foodstuffs, electronics/household items, bags/luggage, or Other with a description. These are descriptive examples, not automatic approval of every item.
+- **Approximate packed size:** envelope, small box (shoebox), medium parcel (backpack), large parcel (suitcase), bulky/oversized, or Not sure.
+- **Number of parcels:** a positive whole number; let customers explain mixed sizes.
+- **Helpful extras:** optional photo, dimensions if known, handling notes and whether lifting/loading help may be needed.
+
+Keep contents and size separate: a box of books can be much heavier than a similarly sized box of clothes. Store the customer's description, count and size estimate for staff review while leaving unknown weight unset. Staff can contact the customer when information is insufficient, particularly for bulky or uncertain loads, before confirming an appropriate vehicle. Do not automatically assign a car/truck, invent kilograms or calculate a final weight-based charge from an item example.
+
+Make clarification needs visible to authorized staff through the existing internal Django workflow; a separate operations dashboard is not needed for this batch. Manual clarification should be actionable, not merely a database flag with no staff view.
+
+### Recommended booking-role and address flow
+
+Ask **“Are you the sender, the recipient, or booking for someone else?”** for each booking. The first two options implement the confirmed policy; the third covers merchants or helpers coordinating for others. This is a booking detail, not a customer/driver/staff authorization role.
+
+Prefill the appropriate contact side from the profile, allow corrections, and keep physical pickup and delivery locations explicit. Selecting sender or recipient neither proves address ownership nor grants another account access to the booking.
+
+After a successful booking, offer separate unchecked choices to save the pickup address and/or delivery address in **My addresses**. Let the customer edit the saved contact, label it Home, Shop, Work, Campus or another name, and optionally select a default. Addresses can include places or contacts used on someone else's behalf; do not assume the first saved address belongs to the account holder. Repeating a confirmation or retrying a save must not create duplicate address entries.
+
+Saved addresses belong to the signed-in account. A booking retains its own address/contact snapshot; changing an address-book entry later must not rewrite an existing delivery. Prompt 1 establishes the role-aware booking fields. Prompt 2 implements address-book storage, the post-booking save action and reuse from the profile/My addresses area.
+
 ## Decisions and setup still needed
 
 | Input | Owner | Safe approach until confirmed |
 | --- | --- | --- |
 | Support phone, WhatsApp number, mailbox and hours | Gideon | Remove invented contact details. Build working in-app requests and show only configured contact channels. |
-| Service areas, pickup/delivery windows and permitted goods | Gideon | Keep rules configurable; do not promise coverage or timings that have not been approved. |
+| Exact service areas/routes, pickup/delivery windows and permitted goods | Gideon | Both service types above are in scope. Keep actual coverage and restrictions configurable; do not promise unapproved regions, routes, timings or item acceptance. |
 | Delivery prices, quotation process and payment method | Gideon | Distinguish parcel value from delivery charge. Use an honest quotation/request state where appropriate; do not imply payment succeeded or a service is free. |
 | Cancellation, changes and refund rules | Gideon | Offer a support request for changes until rules are confirmed. Do not delete deliveries or automatically promise refunds. |
 | Storage configuration and upload limits | Developer documents; Gideon supplies missing settings | Continue local/mocked development. Record proposed limits and backend-only configuration; do not expose secrets in the frontend. |
@@ -78,6 +127,9 @@ Customer readiness is the current priority. Implement only the selected batch
 and its necessary shared-backend work. Preserve the current monorepo layout,
 working Supabase sign-in, Django role enforcement and Render PostgreSQL data.
 Keep driver-mobile and operations-web builds on hold.
+Apply the confirmed product direction in this document: bus-to-campus and
+general doorstep services; students, small businesses and everyday customers;
+no high-school delivery in this build. Booking role is separate from app roles.
 
 Inspect the current implementation first. Prefer existing components and API
 contracts. Use additive migrations and preserve customer accounts, deliveries
@@ -117,15 +169,30 @@ If something is blocked or unverified, leave it pending and explain why.
 Implement Batch 1 of docs/customer-app-completion-plan.md, following its common
 instructions. Complete the account-recovery and booking-reliability foundation.
 
-1. Ghana phone numbers and validation
-   - Replace the booking form's ten-digit US formatter. Accept supported local
-     0-prefixed and +233 forms without silently truncating or changing a number.
-     Normalize consistently across signup, profile and bookings; validate in
-     Django as well as the browser.
-   - Reject invalid/empty required fields, non-positive weights and negative
-     declared values. Document any maximums rather than inventing business limits.
-   - Label parcel value in GHS and distinguish it from delivery charges.
-     Display server field errors beside their inputs with accessible labels.
+1. Signup, phone contacts and parcel validation
+   - Simplify signup to name, email, password and phone. Gender stays optional;
+     an address is not required until booking. Update frontend, backend and
+     first-sign-in/profile bootstrap consistently; preserve existing profile data.
+   - Replace the booking form's ten-digit US formatter. Support international
+     account contacts and correctly normalize supported phone numbers without
+     truncation. Accept Ghana 0-prefixed and +233 forms for operational contacts.
+     Require a reachable Ghana contact at each physical pickup and delivery,
+     allowing a contact different from the account holder. Validate in Django
+     as well as the browser; format validation does not prove reachability.
+   - Accept positive known weight in kg or an explicit unknown-weight choice.
+     Persist unknown weight as null with a clear indication; never coerce it
+     to zero or invent kilograms from size/category examples.
+   - For unknown weight, collect contents/category, approximate packed size
+     and parcel count using the recommended flow above. Offer Other/Not sure,
+     optional dimensions/photo/handling notes, and a visible staff clarification
+     path for insufficient or bulky-load information.
+   - Require a finite, non-negative estimated total contents value in GHS on new
+     bookings. Zero must mean a declared zero value, never an unknown estimate.
+     Label this separately from the delivery charge. Do not invent vehicle
+     capacities, weight limits, price rules or permitted-goods policies.
+   - Preserve older records with missing values or legacy weight placeholders;
+     do not manufacture measurements or require a destructive backfill.
+     Show useful server field errors beside accessible inputs.
 
 2. Account recovery
    - Implement Forgot password and a complete Supabase recovery callback/reset
@@ -138,16 +205,33 @@ instructions. Complete the account-recovery and booking-reliability foundation.
      Keep privileged accounts on an explicit administrator-assisted path,
      document that path, and do not link a real privileged account automatically.
 
-3. Booking form and confirmation
-   - Offer editable sender details from the signed-in profile; allow booking
-     on another person's behalf without changing the booking-account owner.
-   - Add a review step, photo preview, remove/replace controls and clear progress.
+3. Booking form, services and confirmation
+   - Offer bus-to-campus and general doorstep delivery. Collect service-specific
+     physical pickup/delivery locations and contacts as described above.
+     Keep supported areas configurable; do not invent active route coverage.
+   - Ask whether the customer is sender, recipient or booking for someone else.
+     Prefill the corresponding contact details from the profile and keep them
+     editable. Preserve the signed-in account as the server-assigned booking
+     owner. Selecting a role or matching an email/phone must not grant access
+     to another person's account or deliveries.
+   - Add service-appropriate initial status, tracking labels and any necessary
+     authorized staff transition support. Doorstep deliveries must not appear
+     to await a bus or campus hub. Preserve existing records/status contracts
+     through a documented compatibility mapping and additive migration.
+     Keep customers unable to change operational status; broader driver
+     assignments, multi-leg custody and event-history work remains deferred.
+   - Add a review step showing service, booking role, actual pickup/drop-off,
+     contacts, parcel count/size, known or unknown weight and estimated value.
+     Include photo preview, remove/replace controls and clear progress.
    - Preserve unfinished form data in account-scoped drafts with documented
      expiry and logout/account-switch cleanup. Never include passwords or tokens
      in drafts. Clearly require photo reselection if files are not persisted.
    - Provide a durable, authenticated booking confirmation/detail URL that works
      when reopened, without relying only on React navigation state.
      Direct visits without a completed booking must not claim success.
+   - Keep address/contact snapshots independent from the profile. Prompt 2 adds
+     explicit post-booking address saving; do not silently overwrite the
+     account's home/default address as a shortcut in this batch.
 
 4. Submission reliability
    - Implement server-enforced idempotent booking creation scoped to the account.
@@ -167,11 +251,16 @@ and open the Batch 1 PR.
 
 ### Batch 1 acceptance
 
-- [ ] Local and +233 phone formats survive entry, review, submission and retrieval correctly.
-- [ ] Invalid values receive useful frontend and backend errors.
+- [ ] Signup requires name, email, password and phone; gender is optional and an address is not required.
+- [ ] International account numbers and Ghana operational contacts survive entry, review, submission and retrieval correctly.
+- [ ] New bookings require estimated contents value in GHS; unknown weight remains unset rather than zero or a guessed measurement.
+- [ ] Unknown-weight bookings capture useful item/size/count information and authorized staff can find and handle clarification needs.
+- [ ] Invalid values receive useful frontend and backend errors; existing records retain their data.
 - [ ] Password recovery succeeds; expired/reused links offer safe recovery.
 - [ ] Customer account linking requires verified identity proof; privileged roles remain protected.
-- [ ] Sender autofill is editable, and booking ownership cannot be spoofed.
+- [ ] Sender and recipient can each book either service; booking-for-someone-else and editable contact autofill work without changing account ownership.
+- [ ] Both service types collect the right pickup/drop-off details and show appropriate statuses; doorstep tracking has no forced bus/campus milestones.
+- [ ] Role choices cannot spoof ownership or modify operational status, and booking addresses do not silently overwrite the profile.
 - [ ] Drafts recover correctly and do not appear after another account signs in.
 - [ ] Double clicks, concurrent requests and timeout retries create one booking.
 - [ ] Permanent booking links reopen correctly; invalid direct success-page visits do not imply a booking.
@@ -189,14 +278,27 @@ Follow the common instructions and reuse the completed booking/recovery flows.
 1. Customer Home and My deliveries
    - Turn the signed-in Home page into a useful dashboard showing actual active
      deliveries, recent bookings, next actions and meaningful empty states.
+     Represent both service types and use language welcoming students, small
+     businesses and everyday customers; avoid campus-only home/dashboard copy.
    - Add account-scoped, server-side search and status filters with pagination.
      Derive counts from authorized data; avoid downloading all records.
 
 2. Saved addresses
-   - Add owned saved addresses with sensible labels and optional defaults.
-     Support GhanaPostGPS text, town/region, campus/hall, landmarks and instructions.
+   - Add account-owned My addresses, reachable from the profile and booking flow.
+     Support labels such as Home, Shop, Work and Campus, optional default choices,
+     contact details, GhanaPostGPS text, town/region, applicable campus/hall,
+     landmarks and instructions. A digital address alone does not prove ownership
+     or make an incomplete physical pickup/drop-off actionable.
+   - After a successful first or later booking, offer separate, unchecked
+     save-pickup and save-delivery choices. Allow editing before saving and
+     optionally setting a default. Make the save action retry-safe so reopening
+     a confirmation or retrying a request does not create duplicate entries.
+   - Use booking role to suggest the relevant side; never assume an address
+     belongs to the account holder or silently overwrite their home/default.
+     A third-party contact/location may be saved with a clear label.
    - Use the selected address as an editable booking snapshot. Editing or deleting
-     a saved address must not rewrite past deliveries.
+     a saved address must not rewrite past deliveries. Verify account ownership
+     on every address-list/read/create/update/delete/default action.
    - Keep manual entry usable; do not require a paid maps integration or an
      unvalidated GhanaPostGPS wrapper for this batch.
 
@@ -241,7 +343,8 @@ instructions and any business configuration still needed.
 
 - [ ] Home displays the signed-in customer's real deliveries and useful empty states.
 - [ ] Search, filters, counts and pagination cannot expose another account's data.
-- [ ] Saved addresses are private; changing them does not alter existing bookings.
+- [ ] Customers can explicitly save either/both addresses after booking, set labels/defaults and reuse them from My addresses.
+- [ ] Saved-address actions are private and retry-safe; no implicit profile overwrite occurs, and edits do not alter existing bookings.
 - [ ] Shared tracking links work signed out and reveal public status only.
 - [ ] Refresh/retry behavior handles slow connections without excessive requests or stale private content.
 - [ ] Confirmations contain useful real information and no demo promises or false payment receipt.
@@ -293,8 +396,10 @@ Follow the common instructions and finish customer media and release verificatio
      transactional sender and verified domain before public launch.
 
 3. Customer quality and security checks
-   - Test account recovery, booking, media, history, public/private tracking,
-     support, retries, expired sessions and logout/account switching end to end.
+   - Test account recovery, both service types, sender/recipient/third-party
+     booking, known/unknown weight, required value, opt-in address saving,
+     media, history, public/private tracking, support, retries, expired sessions
+     and logout/account switching end to end.
    - Test cross-account API and media access directly, not just hidden controls.
      Retest customer denial of operational status and staff-only actions.
    - Review upload/booking/tracking/support abuse controls and public identifiers.
@@ -333,7 +438,9 @@ Follow the common instructions and finish customer media and release verificatio
 ## Final customer pilot gate
 
 - [ ] A customer can sign up, confirm email, sign in, recover a password and manage their profile.
-- [ ] A customer can review and submit a correct booking once, recover from a timeout, and reopen it later.
+- [ ] Senders and recipients can each book bus-to-campus and doorstep delivery, submit once, recover from a timeout, and reopen the result.
+- [ ] Unknown weight is supported with useful pickup information; estimated value is required on new bookings, and staff can handle clarification.
+- [ ] Addresses can be saved by explicit choice after booking and reused without changing prior deliveries.
 - [ ] Photos, saved addresses, delivery lists and support requests remain private to authorized accounts.
 - [ ] Shared tracking works without exposing customer information; operational updates remain staff-controlled.
 - [ ] Customers understand what was booked, its current status, how charges are determined and how to obtain help.
@@ -350,6 +457,7 @@ Append evidence as work proceeds. Do not enter real passwords, access tokens, pr
 | Date | Batch / check | Commit / PR / deployment | Result and evidence | Remaining action | Verified by |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-05 | Baseline photo/status-button implementation | PR #52; main 0afaa1b | Merged; 45 Django + 46 frontend + 7 browser tests passed | Record hosted photo verification | Repository checks; hosted tester pending |
+| 2026-12-06 | Product direction and prompt revision | Documentation only | Recorded Gideon's service, booking, phone, weight/value and signup decisions; added proposed item guidance and opt-in address flow | Implement and verify Batches 1–3; no new application behavior claimed | Gideon's clarification; website source review |
 
 ## Related documentation
 
