@@ -4,6 +4,7 @@ from uuid import UUID
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
@@ -16,7 +17,7 @@ from rest_framework.views import APIView
 
 from accounts.permissions import CanManageDeliveries
 
-from .models import Package
+from .models import Package, STATUS_CHOICES, TERMINAL_STATUSES
 from .serializers import (
     BookingCreateSerializer,
     PackageCreateSerializer,
@@ -44,6 +45,10 @@ def booking_receipt(package):
 
 def booking_fingerprint(data):
     fields = {key: data.getlist(key) for key in BookingCreateSerializer.Meta.fields if key != "photo"}
+    # Older receipt fingerprints did not include optional region fields.
+    for field in ("pickup_region", "delivery_region"):
+        if not fields[field]:
+            del fields[field]
     photo = data.get("photo")
     if photo is not None:
         digest = hashlib.sha256()
@@ -124,7 +129,43 @@ class MyDeliveryListView(BookedDeliveriesMixin, generics.ListAPIView):
     pagination_class = MyDeliveriesPagination
 
     def get_queryset(self):
-        return super().get_queryset().order_by("-created_at", "-pk")
+        query = self.request.query_params
+        search = query.get("q", "").strip()
+        service = query.get("service", "")
+        phase = query.get("status", "")
+        errors = {}
+        if len(search) > 100:
+            errors["q"] = "Use 100 characters or fewer."
+        if service and service not in Package.Service.values:
+            errors["service"] = "Choose a supported service."
+        if phase and phase not in dict(STATUS_CHOICES):
+            errors["status"] = "Choose a valid delivery status."
+        if errors:
+            raise ValidationError(errors)
+        deliveries = super().get_queryset()
+        if search:
+            deliveries = deliveries.filter(
+                Q(tracking_id__iexact=search) | Q(package_name__icontains=search) | Q(description__icontains=search)
+            )
+        if service:
+            deliveries = deliveries.filter(service=service)
+        if phase:
+            deliveries = deliveries.filter(status=phase)
+        return deliveries.order_by("-created_at", "-pk")
+
+
+@method_decorator(never_cache, name="dispatch")
+class CustomerDashboardView(BookedDeliveriesMixin, generics.GenericAPIView):
+    def get(self, request):
+        bookings = self.get_queryset().order_by("-created_at", "-pk")
+        complete = Q(status__in=TERMINAL_STATUSES)
+        totals = bookings.aggregate(total=Count("pk"), completed=Count("pk", filter=complete))
+        totals["active"] = totals["total"] - totals["completed"]
+        return Response({
+            "counts": totals,
+            "active": PackageSummarySerializer(bookings.exclude(complete)[:5], many=True).data,
+            "recent": PackageSummarySerializer(bookings[:5], many=True).data,
+        })
 
 
 @method_decorator(never_cache, name="dispatch")

@@ -21,7 +21,9 @@ export const apiFetch = async (path, options = {}, token = null, expectedUserId 
       // Ask the SDK for a current session; component state can hold an older token.
       const { data, error } = await getSupabaseClient().auth.getSession();
       if (error) throw error;
-      if (!data.session || (expectedUserId && data.session.user.id !== expectedUserId)) throw new Error("Please sign in again.");
+      if (!data.session || (expectedUserId && data.session.user.id !== expectedUserId)) {
+        throw Object.assign(new Error("Please sign in again."), { status: 401 });
+      }
       headers.Authorization = `Bearer ${data.session.access_token}`;
     } else {
       headers.Authorization = `Token ${token}`;

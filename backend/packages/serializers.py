@@ -4,6 +4,7 @@ from django.conf import settings
 from rest_framework import serializers
 
 from accounts.phones import normalize_ghana_phone
+from accounts.serializers import GHANA_REGIONS
 
 from .models import Package
 
@@ -11,7 +12,7 @@ from .models import Package
 BOOKING_FIELDS = [
     "service", "booking_role", "pickup_area", "delivery_area", "campus", "hall",
     "transport_operator", "parcel_reference", "expected_arrival", "pickup_gps",
-    "delivery_gps", "pickup_instructions", "delivery_instructions", "weight_known",
+    "delivery_gps", "pickup_region", "delivery_region", "pickup_instructions", "delivery_instructions", "weight_known",
     "packed_size", "parcel_count", "dimensions", "handling",
 ]
 
@@ -53,6 +54,8 @@ class PackageCreateSerializer(serializers.ModelSerializer):
 class BookingCreateSerializer(PackageCreateSerializer):
     service = serializers.ChoiceField(choices=Package.Service.choices)
     booking_role = serializers.ChoiceField(choices=Package.BookingRole.choices)
+    pickup_region = serializers.ChoiceField(choices=GHANA_REGIONS, required=False, allow_blank=True)
+    delivery_region = serializers.ChoiceField(choices=GHANA_REGIONS, required=False, allow_blank=True)
     weight_known = serializers.ChoiceField(choices=["true", "false"])
     weight = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"),
                                       allow_null=True, required=False)
@@ -118,6 +121,7 @@ class PackageSummarySerializer(serializers.ModelSerializer):
         fields = [
             "tracking_id",
             "package_name",
+            "service",
             "status",
             "status_display",
             "created_at",

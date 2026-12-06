@@ -220,7 +220,7 @@ test('booking uploads a photo and tracking displays it only through the private 
   });
 
   await signIn(page);
-  await page.getByRole('button', { name: 'Send a Package' }).click();
+  await page.getByRole('button', { name: 'Book a delivery' }).click();
   await fillBooking(page, 'bus_to_campus', 'sender');
   const upload = { name: 'booking.gif', mimeType: 'image/gif', buffer: photoBytes };
   await page.getByLabel(/Parcel photo/).setInputFiles(upload);
@@ -230,7 +230,7 @@ test('booking uploads a photo and tracking displays it only through the private 
   await page.getByLabel(/Parcel photo/).setInputFiles(upload);
   await page.getByRole('button', { name: 'Review booking' }).click();
   await expect(page.getByRole('heading', { name: 'Review your booking' })).toBeFocused();
-  await expect(page.getByText('GHS 0', { exact: true })).toBeVisible();
+  await expect(page.getByText(/GH[₵ȻS].*0\.00/)).toBeVisible();
   await page.getByRole('button', { name: 'Edit details' }).click();
   await expect(page.getByLabel('Parcel name')).toHaveValue('Books');
   await page.getByRole('button', { name: 'Review booking' }).click();
@@ -422,8 +422,8 @@ test('My deliveries shows owned pages and details with loading, retry, empty and
   await expect(page.getByRole('heading', { name: 'Newest package' })).toBeVisible();
   await expect(page.getByText(/older or guest bookings/i)).toBeVisible();
 
-  const pagination = page.getByRole('navigation', { name: 'Delivery pages' });
-  await pagination.getByRole('link', { name: 'Next' }).click();
+  const pagination = page.getByRole('navigation', { name: 'Pages' });
+  await pagination.getByRole('button', { name: 'Next' }).click();
   await expect(page).toHaveURL(/\/deliveries\?page=2$/);
   await expect(pagination).toContainText('Page 2');
   await expect(page.getByRole('heading', { name: 'Newest package' })).toHaveCount(0);
@@ -438,10 +438,10 @@ test('My deliveries shows owned pages and details with loading, retry, empty and
   await expect(pagination).toContainText('Page 2');
 
   empty = true;
-  await pagination.getByRole('link', { name: 'Previous' }).click();
+  await pagination.getByRole('button', { name: 'Previous' }).click();
   await expect(page.getByText('You don’t have any deliveries yet.')).toBeVisible();
   await page.goto('/deliveries/another-code');
-  await expect(page.getByRole('alert')).toHaveText('Delivery not found.');
+  await expect(page.getByRole('alert')).toContainText('Delivery not found');
   await expect(page.getByText(olderDetail.recipient_address)).toHaveCount(0);
 });
 
@@ -615,4 +615,227 @@ test('legacy account linking verifies the previous password and an email code', 
   await page.getByRole('button', { name: 'Verify and link account' }).click();
   await expect(page).toHaveURL('/home');
   expect(requests).toEqual(['password', 'code', 'linked']);
+});
+
+test('dashboard distinguishes loading and server failure from an empty account', async ({ page, context }) => {
+  await mockServices(context);
+  const initial = Promise.withResolvers();
+  let attempts = 0;
+  await context.route(`${apiOrigin}/dashboard`, async route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
+    if (++attempts === 1) {
+      await initial.promise;
+      return route.fulfill({ status: 503, headers: apiHeaders });
+    }
+    return route.fulfill({ headers: apiHeaders, json: {
+      counts: { active: 0, completed: 0, total: 0 }, active: [], recent: [],
+    } });
+  });
+  await signIn(page);
+  await expect(page.getByRole('status')).toHaveText('Loading dashboard…');
+  initial.resolve();
+  await expect(page.getByRole('alert')).toContainText('Could not load your dashboard');
+  await expect(page.getByText('You don’t have any bookings yet.')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('You don’t have any bookings yet.')).toBeVisible();
+});
+
+test('address saving is explicit and retries independently, and saved contacts can be reused', async ({ page, context }) => {
+  await mockServices(context);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const booking = {
+    ...publicTracking, package_name: 'Books', service: 'bus_to_campus', booking_role: 'sender',
+    sender_name: 'Collection contact', sender_address: 'Actual station', sender_phone: '+233241234567',
+    pickup_area: 'Kumasi', pickup_region: 'Ashanti', weight_known: false,
+    recipient_name: 'Recipient', recipient_address: 'Campus hall', recipient_phone: '+233551234567',
+    delivery_area: 'Kumasi', delivery_region: 'Ashanti', campus: 'Test campus', hall: 'Hall',
+  };
+  const saved = [];
+  let lostKey;
+  await context.route(`${apiOrigin}/deliveries/${publicTracking.tracking_id}`, route => route.fulfill({ headers: apiHeaders, json: booking }));
+  await context.route(`${apiOrigin}/addresses**`, async route => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
+    if (req.method() === 'GET') return route.fulfill({ headers: apiHeaders, json: { results: saved, count: saved.length } });
+    const body = req.postDataJSON();
+    if (body.booking_side === 'pickup' && !lostKey) {
+      lostKey = req.headers()['idempotency-key'];
+      return route.abort('failed');
+    }
+    if (body.booking_side === 'pickup') expect(req.headers()['idempotency-key']).toBe(lostKey);
+    expect(body.address).toBe(body.booking_side === 'pickup' ? 'Actual station' : 'Campus hall');
+    const item = { id: saved.length + 1, ...body };
+    saved.push(item);
+    return route.fulfill({ status: 201, headers: apiHeaders, json: item });
+  });
+  await signIn(page);
+  await page.goto(`/deliveries/${publicTracking.tracking_id}`);
+  const pickup = page.getByRole('checkbox', { name: /Save pickup address/ });
+  const delivery = page.getByRole('checkbox', { name: /Save delivery address/ });
+  await expect(pickup).not.toBeChecked();
+  await expect(delivery).not.toBeChecked();
+  await pickup.check();
+  await page.getByLabel('Label (e.g. Home or Shop)').fill('Station');
+  await page.getByRole('button', { name: 'Save address' }).click();
+  await expect(page.getByRole('alert')).toContainText('Connection interrupted');
+  await expect(page.getByRole('heading', { name: 'Books' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save address' }).click();
+  await expect(page.getByText('Pickup address saved.')).toBeVisible();
+  await delivery.check();
+  await page.getByLabel('Label (e.g. Home or Shop)').fill('Campus');
+  await page.getByRole('button', { name: 'Save address' }).click();
+  await expect(page.getByText('Delivery address saved.')).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByText('Sender+ booking confirmation')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeHidden();
+  await page.emulateMedia({ media: 'screen' });
+  await page.goto('/submit');
+  await page.getByLabel('Delivery service').selectOption('doorstep');
+  await page.getByRole('button', { name: 'Choose saved pickup address' }).click();
+  await page.getByRole('button', { name: 'Station · Actual station' }).click();
+  await expect(page.getByLabel('Actual pickup address')).toHaveValue('Actual station');
+  await page.getByLabel('Actual pickup address').fill('Edited location');
+  expect(saved[0].address).toBe('Actual station');
+  await page.getByLabel('Delivery service').selectOption('bus_to_campus');
+  await page.getByRole('button', { name: 'Choose saved delivery address' }).click();
+  await page.getByRole('button', { name: 'Campus · Campus hall' }).click();
+  await expect(page.getByLabel('Campus', { exact: true })).toHaveValue('Test campus');
+  expect(await page.locator('html').evaluate(element => element.scrollWidth)).toBe(375);
+});
+
+test('public tracking link uses only the code, polls with backoff and provides manual share fallback', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(globalThis.navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('blocked')) } });
+    Object.defineProperty(globalThis.navigator, 'share', { value: undefined });
+    globalThis.setTrackingHidden = hidden => {
+      Object.defineProperty(globalThis.document, 'hidden', { configurable: true, value: hidden });
+      globalThis.document.dispatchEvent(new Event('visibilitychange'));
+    };
+    globalThis.setTrackingOffline = offline => {
+      Object.defineProperty(globalThis.navigator, 'onLine', { configurable: true, value: !offline });
+      globalThis.dispatchEvent(new Event(offline ? 'offline' : 'online'));
+    };
+  });
+  await page.clock.install();
+  let requests = 0;
+  let fail = false;
+  await context.route(`${apiOrigin}/track/own12345`, async route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
+    expect(route.request().headers()).not.toHaveProperty('authorization');
+    requests++;
+    if (fail) return route.fulfill({ status: 503, headers: apiHeaders });
+    return route.fulfill({ headers: apiHeaders, json: {
+      ...publicTracking, status: 'out_for_delivery', status_display: 'Out for doorstep delivery',
+    } });
+  });
+  await page.goto('/track?code=own12345');
+  const result = page.getByRole('region', { name: 'Tracking result' });
+  await expect(result.getByText('Out for doorstep delivery', { exact: true })).toBeVisible();
+  await expect(result.getByText(/bus|campus/i)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Share tracking' }).click();
+  await expect(page.getByLabel('Copy manually')).toHaveValue(/\/track\?code=own12345$/);
+  const baseline = requests;
+  fail = true;
+  await page.clock.fastForward(30000);
+  await expect(result.getByRole('alert')).toContainText('last available status');
+  expect(requests).toBe(baseline + 1);
+  await page.clock.fastForward(30000);
+  expect(requests).toBe(baseline + 1);
+  await page.evaluate(() => globalThis.setTrackingHidden(true));
+  await page.clock.fastForward(120000);
+  expect(requests).toBe(baseline + 1);
+  await page.evaluate(() => { globalThis.setTrackingOffline(true); globalThis.setTrackingHidden(false); });
+  await page.clock.fastForward(120000);
+  expect(requests).toBe(baseline + 1);
+  fail = false;
+  await page.evaluate(() => globalThis.setTrackingOffline(false));
+  await expect.poll(() => requests).toBe(baseline + 2);
+  await expect(result.getByRole('alert')).toHaveCount(0);
+});
+
+test('support is public for help and a private submission preserves its text on retry', async ({ page, context }) => {
+  await mockServices(context);
+  const reference = '921ca713-b921-4aae-986a-ded79b3654e4';
+  const ticket = {
+    reference, subject: 'Change requested', category: 'address_change',
+    message: 'Could the team review the destination?', status_display: 'In review', created_at: publicTracking.created_at,
+  };
+  let key;
+  await context.route(`${apiOrigin}/help`, route => route.fulfill({ headers: apiHeaders, json: {} }));
+  await context.route(`${apiOrigin}/support-requests**`, async route => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
+    expect(req.headers().authorization).toMatch(/^Bearer /);
+    if (req.method() === 'POST' && !key) {
+      key = req.headers()['idempotency-key'];
+      return route.abort('failed');
+    }
+    if (req.method() === 'POST') {
+      expect(req.headers()['idempotency-key']).toBe(key);
+      expect(req.postDataJSON().message).toBe(ticket.message);
+      return route.fulfill({ headers: apiHeaders, status: 201, json: ticket });
+    }
+    const path = new URL(req.url()).pathname;
+    const json = path.endsWith('/messages') ? { results: [{ id: 1, from_staff: true, message: 'We will review the address.', created_at: ticket.created_at }] }
+      : path.endsWith(reference) ? ticket : { results: [] };
+    return route.fulfill({ headers: apiHeaders, json });
+  });
+  await page.goto('/support');
+  await expect(page.getByRole('link', { name: 'Reset your password' })).toBeVisible();
+  await expect(page.getByText(/@senderplus/)).toHaveCount(0);
+  await page.getByRole('link', { name: 'Sign in for private support' }).click();
+  await completeSignIn(page, '/support');
+  await page.getByLabel('Category').selectOption('address_change');
+  await page.getByLabel('Tracking code (required)').fill('own12345');
+  await page.getByLabel('Subject').fill(ticket.subject);
+  await page.getByLabel('Message', { exact: true }).fill(ticket.message);
+  await page.getByRole('button', { name: 'Submit request' }).click();
+  await expect(page.getByRole('alert')).toContainText('Connection interrupted');
+  await expect(page.getByLabel('Message', { exact: true })).toHaveValue(ticket.message);
+  await page.getByRole('button', { name: 'Submit request' }).click();
+  await expect(page).toHaveURL(`/support/${reference}`);
+  await expect(page.getByText('We will review the address.')).toBeVisible();
+});
+
+test('delivery searches discard stale replies and preserve filters on the way back from details', async ({ page, context }) => {
+  await mockServices(context);
+  const stale = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const item = { ...publicTracking, service: 'doorstep', package_name: 'Ceramic parcel' };
+  await context.route(`${apiOrigin}/deliveries**`, async route => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
+    const url = new URL(request.url());
+    if (url.pathname !== '/deliveries') return route.fulfill({ headers: apiHeaders, json: item });
+    if (url.searchParams.get('q') === 'old') {
+      started.resolve();
+      await stale.promise;
+      return route.fulfill({ headers: apiHeaders, json: { results: [{ ...item, package_name: 'Stale search' }] } });
+    }
+    if (url.searchParams.get('q') === 'ceramic') {
+      expect(url.searchParams.get('service')).toBe('doorstep');
+      expect(url.searchParams.get('status')).toBe('awaiting_pickup');
+      return route.fulfill({ headers: apiHeaders, json: { results: [item] } });
+    }
+    return route.fulfill({ headers: apiHeaders, json: { results: [] } });
+  });
+  await signIn(page);
+  await page.goto('/deliveries');
+  const query = page.getByLabel(/Search tracking code/);
+  await query.fill('old');
+  await page.getByRole('button', { name: 'Search deliveries' }).click();
+  await started.promise;
+  await query.fill('ceramic');
+  await page.getByLabel('Service', { exact: true }).selectOption('doorstep');
+  await page.getByLabel('Status', { exact: true }).selectOption('awaiting_pickup');
+  await page.getByRole('button', { name: 'Search deliveries' }).click();
+  await expect(page.getByRole('heading', { name: 'Ceramic parcel' })).toBeVisible();
+  stale.resolve();
+  await expect(page.getByText('Stale search')).toHaveCount(0);
+  await page.getByRole('link', { name: /Ceramic parcel/ }).click();
+  await expect(page.getByRole('heading', { name: 'Ceramic parcel' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to My deliveries' }).click();
+  await expect(query).toHaveValue('ceramic');
+  await page.getByRole('link', { name: 'Clear filters' }).click();
+  await expect(query).toHaveValue('');
 });

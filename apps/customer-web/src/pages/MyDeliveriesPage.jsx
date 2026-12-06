@@ -1,114 +1,70 @@
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 
 import { CONTENTS, ROLES, SERVICES, SIZES } from "../booking";
 import PackagePhoto from "../components/PackagePhoto";
-import SettingsMenu from "../components/SettingsMenu";
+import CustomerLayout, { Pages, RequestError } from "../components/CustomerLayout";
+import TrackingActions from "../components/TrackingActions";
+import { BookingAddressSaves } from "./AddressesPage";
+import { DELIVERY_STATUSES, formatGhs, publicTrackingPath } from "../deliveryDisplay";
 import { useDeliveryRequest } from "../hooks/useDeliveryRequest";
 
-function deliveriesPath(page) {
-  return page > 1 ? `/deliveries?page=${page}` : "/deliveries";
-}
-
-function useDeliveriesPageNumber() {
-  const [searchParams] = useSearchParams();
-  const page = Number(searchParams.get("page"));
-  return Number.isSafeInteger(page) && page > 0 ? page : 1;
-}
-
-function DeliveriesLayout({ children }) {
-  return (
-    <div className="plush-shell min-h-screen pb-12">
-      <div className="auth-orb auth-orb--blue" aria-hidden="true" />
-      <div className="auth-orb auth-orb--pink" aria-hidden="true" />
-      <div className="auth-orb auth-orb--violet" aria-hidden="true" />
-      <header className="plush-nav mx-auto mt-4 flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-5">
-        <Link to="/home">
-          <img src="/senderplus-logo.png" alt="Sender+ home" className="h-8 w-auto" />
-        </Link>
-        <nav className="flex items-center gap-2 text-sm sm:gap-3" aria-label="Main navigation">
-          <Link to="/home" className="plush-nav-link">Home</Link>
-          <Link to="/track" className="plush-nav-link">Track</Link>
-          <SettingsMenu />
-        </nav>
-      </header>
-      <main className="mx-auto mt-4 w-full max-w-6xl px-4 sm:px-5">
-        <section className="plush-card space-y-5 p-6 md:p-8">
-          {children}
-        </section>
-      </main>
-    </div>
-  );
-}
-
-function DeliveryError({ message, retry }) {
-  return (
-    <div className="space-y-2">
-      <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">{message}</p>
-      {retry && <button type="button" onClick={retry} className="plush-nav-link text-sm">Retry</button>}
-    </div>
-  );
+export function DeliverySummary({ delivery, search = "" }) {
+  return <li className="py-3">
+    <Link className="block break-words rounded-lg px-2 py-2 focus-visible:outline" to={{
+      pathname: `/deliveries/${encodeURIComponent(delivery.tracking_id)}`, search,
+    }}>
+      <h3 className="font-semibold">{delivery.package_name}</h3>
+      <p>{SERVICES[delivery.service] || "Bus station to campus"} · {delivery.status_display || DELIVERY_STATUSES[delivery.status]}</p>
+      <p className="text-sm"><span className="font-mono">{delivery.tracking_id}</span> · <DeliveryDate timestamp={delivery.created_at} /></p>
+    </Link>
+  </li>;
 }
 
 function DeliveryDate({ timestamp }) {
-  return <time dateTime={timestamp}>{new Date(timestamp).toLocaleString()}</time>;
+  return <time dateTime={timestamp}>{new Date(timestamp).toLocaleString("en-GH")}</time>;
 }
 
 export function MyDeliveriesPage() {
-  const page = useDeliveriesPageNumber();
-  const { result, retry } = useDeliveryRequest(`/deliveries?page=${page}`);
+  const [params, setParams] = useSearchParams();
+  const page = Math.max(1, Number(params.get("page")) || 1);
+  const query = new URLSearchParams();
+  for (const name of ["q", "service", "status", "page"]) if (params.has(name)) query.set(name, params.get(name));
+  const filters = ["q", "service", "status"].some(name => query.has(name));
+  const { result, retry } = useDeliveryRequest(`/deliveries?${query.size ? query : "page=1"}`);
   const list = Array.isArray(result?.data?.results) ? result.data : null;
-
-  return (
-    <DeliveriesLayout>
-      <div>
-        <h1 className="text-3xl font-bold text-slate-900 md:text-4xl">My deliveries</h1>
-        <p className="mt-2 text-sm text-slate-600">
-          Deliveries booked from this account appear here. Older or guest bookings may be missing. You can check their status with a tracking code.
-        </p>
-      </div>
-
-      {!result && <p role="status" className="text-sm text-slate-600">Loading deliveries…</p>}
-      {result && !list && (
-        <>
-          <DeliveryError message="Could not load your deliveries. Please try again." retry={retry} />
-          {page > 1 && <Link to="/deliveries" className="plush-nav-link text-sm">Back to first page</Link>}
-        </>
-      )}
-      {list?.results.length === 0 && (
-        <div className="space-y-2 text-sm">
-          <p className="text-slate-600">You don’t have any deliveries yet.</p>
-          <Link to="/submit" className="plush-nav-link">Send a package</Link>
-        </div>
-      )}
-      {list?.results.length > 0 && (
-        <ul className="divide-y divide-slate-200/80">
-          {list.results.map((delivery) => (
-            <li key={delivery.tracking_id} className="py-4">
-              <Link
-                className="block rounded-xl px-3 py-2 hover:bg-sky-50 focus-visible:outline focus-visible:outline-sky-500"
-                to={{
-                  pathname: `/deliveries/${encodeURIComponent(delivery.tracking_id)}`,
-                  search: page > 1 ? `?page=${page}` : "",
-                }}
-              >
-                <h2 className="font-semibold text-slate-900">{delivery.package_name}</h2>
-                <p className="break-all font-mono text-xs text-slate-600">{delivery.tracking_id}</p>
-                <p className="mt-1 text-sm text-slate-700">{delivery.status_display || delivery.status}</p>
-                <p className="mt-1 text-xs text-slate-600">Booked <DeliveryDate timestamp={delivery.created_at} /></p>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-      {(list?.previous || list?.next) && (
-        <nav className="flex flex-wrap items-center gap-3 text-sm" aria-label="Delivery pages">
-          {list.previous && <Link to={deliveriesPath(page - 1)} className="plush-nav-link">Previous</Link>}
-          <span className="text-slate-600" aria-current="page">Page {page}</span>
-          {list.next && <Link to={deliveriesPath(page + 1)} className="plush-nav-link">Next</Link>}
-        </nav>
-      )}
-    </DeliveriesLayout>
-  );
+  function filter(event) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    setParams([...values.entries()].filter(([, value]) => value.trim()).map(([name, value]) => [name, value.trim()]));
+  }
+  function go(page) {
+    const next = new URLSearchParams(query);
+    if (page > 1) next.set("page", String(page)); else next.delete("page");
+    setParams(next);
+  }
+  return <CustomerLayout>
+    <h1 className="text-3xl font-bold">My deliveries</h1>
+    <p>Older or guest bookings may be missing. Use public tracking if you have a tracking code.</p>
+    <form onSubmit={filter} key={[params.get("q"), params.get("service"), params.get("status")].join("|")} className="grid gap-3 sm:grid-cols-3">
+      <label>Search tracking code, parcel name or description<input name="q" maxLength={100} defaultValue={params.get("q") || ""} className="auth-input" /></label>
+      <div><label htmlFor="delivery-filter-service">Service</label><select id="delivery-filter-service" name="service" defaultValue={params.get("service") || ""} className="auth-input">
+        <option value="">All services</option>{Object.entries(SERVICES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select></div>
+      <div><label htmlFor="delivery-filter-status">Status</label><select id="delivery-filter-status" name="status" defaultValue={params.get("status") || ""} className="auth-input">
+        <option value="">All statuses</option>{Object.entries(DELIVERY_STATUSES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select></div>
+      <div className="flex gap-2 sm:col-span-3"><button className="auth-button">Search deliveries</button>
+        {filters && <Link to="/deliveries" className="plush-nav-link">Clear filters</Link>}</div>
+    </form>
+    {!result && <p role="status">Loading deliveries…</p>}
+    {result && !list && <><RequestError retry={retry}>Could not load your deliveries. Please try again.</RequestError>
+      {page > 1 && <button className="plush-nav-link" onClick={() => go(1)}>Back to first page</button>}</>}
+    {list?.results.length === 0 && <p>{filters ? "No deliveries match these filters." : "You don’t have any deliveries yet."}</p>}
+    {list?.results.length > 0 && <ul className="divide-y">
+      {list.results.map(delivery => <DeliverySummary key={delivery.tracking_id} delivery={delivery} search={query.size ? `?${query}` : ""} />)}
+    </ul>}
+    <Pages data={list} page={page} change={go} />
+  </CustomerLayout>;
 }
 
 function DeliveryFields({ title, fields }) {
@@ -129,30 +85,34 @@ function DeliveryFields({ title, fields }) {
 
 export function DeliveryDetailPage() {
   const { trackingId } = useParams();
-  const page = useDeliveriesPageNumber();
-  const { result, retry } = useDeliveryRequest(`/deliveries/${encodeURIComponent(trackingId)}`);
+  const { search } = useLocation();
+  const { result, retry } = useDeliveryRequest(`/deliveries/${encodeURIComponent(trackingId)}`, { poll: true });
   const delivery = result?.data?.tracking_id === trackingId ? result.data : null;
   const photoUrl = delivery?.photo_url;
 
   return (
-    <DeliveriesLayout>
-      <Link to={deliveriesPath(page)} className="plush-nav-link inline-block text-sm">Back to My deliveries</Link>
+    <CustomerLayout>
+      <Link to={`/deliveries${search}`} className="plush-nav-link inline-block text-sm print:hidden">Back to My deliveries</Link>
       <h1 className="text-3xl font-bold text-slate-900 md:text-4xl">{delivery?.package_name || "Delivery details"}</h1>
 
       {!result && <p role="status" className="text-sm text-slate-600">Loading delivery details…</p>}
-      {result?.status === 404 && <DeliveryError message="Delivery not found." />}
+      {result?.status === 404 && <RequestError>Delivery not found or unavailable to this account.</RequestError>}
       {result && result.status !== 404 && !delivery && (
-        <DeliveryError message="Could not load the delivery details. Please try again." retry={retry} />
+        <RequestError retry={retry}>{[401, 403].includes(result.status) ? "Sign in with the booking account to view this delivery." : "Could not load the delivery details. Please try again."}</RequestError>
       )}
       {delivery && (
         <>
+          <p className="hidden print:block">Sender+ booking confirmation</p>
+          {result.stale && <RequestError retry={retry}>Showing the last available booking details. Automatic refresh is temporarily unavailable.</RequestError>}
+          <button type="button" onClick={retry} className="plush-nav-link print:hidden">Refresh delivery</button>
           <div className="space-y-1 border-b border-slate-200/80 pb-4 text-sm text-slate-700">
             <p>Tracking ID <span className="break-all font-mono font-semibold">{delivery.tracking_id}</span></p>
             <p className="font-semibold">{delivery.status_display || delivery.status}</p>
             <p>Booked <DeliveryDate timestamp={delivery.created_at} /></p>
             <p>Last updated <DeliveryDate timestamp={delivery.updated_at} /></p>
-            <Link to="/track" state={{ trackingId: delivery.tracking_id }} className="plush-nav-link inline-block">Track this delivery</Link>
+            <Link to={publicTrackingPath(delivery.tracking_id)} className="plush-nav-link inline-block print:hidden">Track this delivery</Link>
           </div>
+          <TrackingActions key={`share-${delivery.tracking_id}`} code={delivery.tracking_id} print />
           {delivery.booking_role && <DeliveryFields title="Booking" fields={[
             ["Service", SERVICES[delivery.service]], ["Booking role", ROLES[delivery.booking_role]],
             ["Transport operator", delivery.transport_operator], ["Parcel reference", delivery.parcel_reference],
@@ -163,14 +123,14 @@ export function DeliveryDetailPage() {
               ["Name", delivery.sender_name],
               ["Phone", delivery.sender_phone],
               ["Email", delivery.sender_email],
-              ["Address", delivery.sender_address], ["Area", delivery.pickup_area],
+              ["Address", delivery.sender_address], ["Area", delivery.pickup_area], ["Region", delivery.pickup_region],
               ["GhanaPostGPS", delivery.pickup_gps], ["Landmark or instructions", delivery.pickup_instructions],
             ]} />
             <DeliveryFields title={delivery.booking_role ? "Delivery and recipient contact" : "Recipient"} fields={[
               ["Name", delivery.recipient_name],
               ["Phone", delivery.recipient_phone],
               ["Email", delivery.recipient_email],
-              ["Address", delivery.recipient_address], ["Area", delivery.delivery_area],
+              ["Address", delivery.recipient_address], ["Area", delivery.delivery_area], ["Region", delivery.delivery_region],
               ["GhanaPostGPS", delivery.delivery_gps], ["Landmark or instructions", delivery.delivery_instructions],
               ["Campus", delivery.campus], ["Hall", delivery.hall],
             ]} />
@@ -180,16 +140,17 @@ export function DeliveryDetailPage() {
             ["Number of parcels", delivery.parcel_count],
             ["Approximate packed size", SIZES[delivery.packed_size]],
             ["Total packed weight", delivery.weight_known === false ? "Unknown" : Number(delivery.weight) > 0 ? `${delivery.weight} kg` : "Not recorded"],
-            ["Estimated total contents value", delivery.value == null ? "Not recorded" : `GHS ${delivery.value}`],
+            ["Estimated total contents value", delivery.value == null ? "Not recorded" : formatGhs(delivery.value)],
             ["Description", delivery.description],
             ["Dimensions", delivery.dimensions], ["Handling or loading", delivery.handling],
           ]} />
-          <section aria-label="Package photo" className="space-y-3">
+          <section aria-label="Package photo" className="space-y-3 print:hidden">
             <h2 className="font-semibold text-slate-900">Package photo</h2>
             <PackagePhoto photoUrl={photoUrl} />
           </section>
+          <BookingAddressSaves key={`addresses-${delivery.tracking_id}`} delivery={delivery} />
         </>
       )}
-    </DeliveriesLayout>
+    </CustomerLayout>
   );
 }

@@ -55,3 +55,6 @@ export async function bookingPhotoIdentity(file) {
   const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
   return { name: file.name, hash: Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("") };
 }
+
+export const REGIONS = ["Ahafo", "Ashanti", "Bono", "Bono East", "Central", "Eastern", "Greater Accra", "North East",
+  "Northern", "Oti", "Savannah", "Upper East", "Upper West", "Volta", "Western", "Western North"];

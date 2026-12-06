@@ -4,16 +4,20 @@ import { Link, useNavigate } from "react-router-dom";
 import { apiFetch } from "../api";
 import { useAuth } from "../authContext";
 import { bookingPhotoIdentity, CONTENTS, readBookingDraft, ROLES, SERVICES, SIZES, storeBookingDraft } from "../booking";
-import SettingsMenu from "../components/SettingsMenu";
+import CustomerLayout, { Pages, RequestError } from "../components/CustomerLayout";
+import { useDeliveryRequest } from "../hooks/useDeliveryRequest";
+import { REGIONS } from "../booking";
+import { formatGhs } from "../deliveryDisplay";
 import { ghanaPhone } from "../phones";
 
 const SERVICE_FIELDS = ["campus", "hall", "transport_operator", "parcel_reference", "expected_arrival"];
 
-function ContactFields({ side, campus, field }) {
+function ContactFields({ side, campus, field, savedAddress }) {
   const pickup = side === "sender";
   return (
     <fieldset className="plush-fieldset">
       <legend className="plush-legend">{pickup ? "Pickup and collection contact" : "Delivery and recipient contact"}</legend>
+      {savedAddress}
       <div className="mt-3 grid gap-4 sm:grid-cols-2">
         {field(`${side}_name`, pickup ? "Pickup contact name" : "Recipient name", { required: true })}
         {field(`${side}_phone`, pickup ? "Ghana pickup phone" : "Ghana delivery phone", {
@@ -23,6 +27,7 @@ function ContactFields({ side, campus, field }) {
           ? (campus ? "Actual collection station or pickup location" : "Actual pickup address")
           : "Actual delivery address or drop-off location", { required: true })}
         {field(pickup ? "pickup_area" : "delivery_area", pickup ? "Pickup town or area" : "Delivery town or area", { required: true })}
+        {field(pickup ? "pickup_region" : "delivery_region", pickup ? "Pickup region (optional)" : "Delivery region (optional)", { choices: Object.fromEntries(REGIONS.map(region => [region, region])) })}
         {field(`${side}_email`, pickup ? "Pickup contact email (optional)" : "Recipient email (optional)", { type: "email" })}
         {field(pickup ? "pickup_gps" : "delivery_gps", "GhanaPostGPS (optional)")}
         {field(pickup ? "pickup_instructions" : "delivery_instructions", "Landmark or instructions (optional)", { maxLength: 500 })}
@@ -41,11 +46,13 @@ function reviewFields(data) {
     ["Booking role", ROLES[data.booking_role]],
     ["Pickup location", data.sender_address],
     ["Pickup town or area", data.pickup_area],
+    ["Pickup region", data.pickup_region],
     ["Pickup contact", [data.sender_name, data.sender_phone, data.sender_email].filter(Boolean).join(" · ")],
     ["Pickup GhanaPostGPS", data.pickup_gps],
     ["Pickup landmark or instructions", data.pickup_instructions],
     ["Delivery location", data.recipient_address],
     ["Delivery town or area", data.delivery_area],
+    ["Delivery region", data.delivery_region],
     ["Delivery contact", [data.recipient_name, data.recipient_phone, data.recipient_email].filter(Boolean).join(" · ")],
     ["Delivery GhanaPostGPS", data.delivery_gps],
     ["Delivery landmark or instructions", data.delivery_instructions],
@@ -55,9 +62,31 @@ function reviewFields(data) {
     ["Parcel name", data.package_name], ["Contents", CONTENTS[data.package_type]], ["Packed size", SIZES[data.packed_size]],
     ["Number of parcels", data.parcel_count],
     ["Total packed weight", data.weight_known === "true" ? `${data.weight} kg` : "Unknown"],
-    ["Estimated total contents value", `GHS ${data.value}`],
+    ["Estimated total contents value", formatGhs(data.value)],
     ["Parcel notes", data.description], ["Dimensions", data.dimensions], ["Handling or loading", data.handling],
   ];
+}
+
+function SavedAddressPicker({ side, pick }) {
+  const [show, setShow] = useState(false);
+  const [page, setPage] = useState(1);
+  const { result, retry } = useDeliveryRequest(show ? `/addresses?page=${page}` : null);
+  return <div className="mt-2 space-y-2">
+    <button type="button" className="plush-nav-link" aria-expanded={show} onClick={() => setShow(!show)}>Choose saved {side} address</button>
+    {show && <>
+      {!result && <p role="status">Loading saved addresses…</p>}
+      {result && !result.data?.results && <RequestError retry={retry}>Could not load saved addresses. You can enter details manually.</RequestError>}
+      {result?.data?.results.length === 0 && <p>No saved addresses. <Link className="underline" to="/addresses">My addresses</Link></p>}
+      {result?.data?.results.length > 0 && <ul className="space-y-2">
+        {result.data.results.map(address => <li key={address.id}>
+          <button type="button" className="plush-nav-link break-words text-left" onClick={() => { pick(address); setShow(false); }}>
+            {address.label}{address.is_default ? " · Default" : ""} · {address.address}
+          </button>
+        </li>)}
+      </ul>}
+      <Pages data={result?.data} page={page} change={setPage} />
+    </>}
+  </div>;
 }
 
 function BookingForm({ account, profile, token, expectedUserId }) {
@@ -116,6 +145,22 @@ function BookingForm({ account, profile, token, expectedUserId }) {
     if (name === "weight_known" && value === "false") delete next.weight;
     save({ ...draft, data: next });
     setErrors((previous) => ({ ...previous, [name]: null }));
+  }
+
+  function applyAddress(side, address) {
+    const prefix = side === "pickup" ? "sender" : "recipient";
+    const next = {
+      ...data, [`${prefix}_name`]: address.contact_name, [`${prefix}_phone`]: address.phone,
+      [`${prefix}_address`]: address.address, [`${prefix}_email`]: "",
+      [`${side}_area`]: address.town, [`${side}_region`]: address.region,
+      [`${side}_gps`]: address.ghana_post_gps, [`${side}_instructions`]: address.instructions,
+    };
+    if (side === "delivery" && campus) {
+      next.campus = address.campus;
+      next.hall = address.hall;
+    }
+    save({ ...draft, data: next });
+    setErrors({});
   }
 
   function selectPhoto(next) {
@@ -265,16 +310,7 @@ function BookingForm({ account, profile, token, expectedUserId }) {
   );
 
   return (
-    <div className="plush-shell min-h-screen pb-8">
-      <header className="plush-nav mx-auto mt-4 flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <Link to="/home"><img src="/senderplus-logo.png" alt="Sender+ home" className="h-8" /></Link>
-        <nav aria-label="Main navigation" className="flex flex-wrap items-center gap-2 text-sm">
-          <Link to="/deliveries" className="plush-nav-link">My deliveries</Link>
-          <SettingsMenu />
-        </nav>
-      </header>
-      <main className="mx-auto mt-4 max-w-6xl px-4">
-        <section className="plush-card space-y-5 p-5 md:p-8">
+    <CustomerLayout>
           <h1 ref={title} tabIndex={-1} className="text-3xl font-bold">
             {pending ? "Booking awaiting confirmation" : reviewing ? "Review your booking" : "Book a delivery"}
           </h1>
@@ -308,7 +344,7 @@ function BookingForm({ account, profile, token, expectedUserId }) {
               {data.service && <>
                 {field("booking_role", "Are you the sender, the recipient, or booking for someone else?", { required: true, choices: ROLES })}
                 <p className="text-sm text-slate-600">Provide contacts you can reach in Ghana at both locations. Coverage depends on the pickup and delivery areas.</p>
-                <ContactFields side="sender" campus={campus} field={field} />
+                <ContactFields side="sender" campus={campus} field={field} savedAddress={<SavedAddressPicker side="pickup" pick={address => applyAddress("pickup", address)} />} />
                 {campus && <fieldset className="plush-fieldset">
                   <legend className="plush-legend">Transport details (if known)</legend>
                   <div className="grid gap-4 sm:grid-cols-2">
@@ -317,7 +353,7 @@ function BookingForm({ account, profile, token, expectedUserId }) {
                     {field("expected_arrival", "Expected arrival (date and time)")}
                   </div>
                 </fieldset>}
-                <ContactFields side="recipient" campus={campus} field={field} />
+                <ContactFields side="recipient" campus={campus} field={field} savedAddress={<SavedAddressPicker side="delivery" pick={address => applyAddress("delivery", address)} />} />
                 <fieldset className="plush-fieldset">
                   <legend className="plush-legend">Parcel details</legend>
                   <div className="grid gap-4 sm:grid-cols-2">
@@ -344,9 +380,7 @@ function BookingForm({ account, profile, token, expectedUserId }) {
             <img src={preview} alt="Selected parcel photo preview" className="max-h-56 max-w-full rounded-lg object-contain" onError={() => setPreviewFailed(true)} />
           )}
           {previewFailed && <p role="status">Preview unavailable. Choose another image if needed.</p>}
-        </section>
-      </main>
-    </div>
+    </CustomerLayout>
   );
 }
 

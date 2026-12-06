@@ -6,7 +6,9 @@ import HomePage from "./pages/HomePage";
 import SubmitPage from "./pages/SubmitPage";
 import TrackPage from "./pages/TrackPage";
 import { DeliveryDetailPage, MyDeliveriesPage } from "./pages/MyDeliveriesPage";
-import SupportPage from "./pages/SupportPage";
+import SupportPage, { SupportDetailPage } from "./pages/SupportPage";
+import AddressesPage from "./pages/AddressesPage";
+import CustomerLayout from "./components/CustomerLayout";
 import PasswordRecoveryPage from "./pages/PasswordRecoveryPage";
 import LinkAccountPage from "./pages/LinkAccountPage";
 import { ThemeProvider } from "./themeContext";
@@ -80,14 +82,13 @@ function App() {
                 </ProtectedRoute>
               }
             />
-            <Route
-              path="/support"
-              element={
-                <ProtectedRoute>
-                  <SupportPage />
-                </ProtectedRoute>
-              }
-            />
+            <Route path="/support" element={<SupportPage />} />
+            <Route path="/support/:reference" element={<ProtectedRoute><SupportDetailPage /></ProtectedRoute>} />
+            <Route path="/addresses" element={<ProtectedRoute><AddressesPage /></ProtectedRoute>} />
+            <Route path="*" element={<CustomerLayout>
+              <h1 className="text-3xl font-bold">Page not found</h1>
+              <Link to="/" className="plush-nav-link">Go to Sender+</Link>
+            </CustomerLayout>} />
             <Route
               path="/profile"
               element={

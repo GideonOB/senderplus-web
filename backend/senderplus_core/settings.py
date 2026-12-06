@@ -206,3 +206,9 @@ CSRF_COOKIE_SECURE = env_bool("CSRF_COOKIE_SECURE", not DEBUG)
 
 # Leave empty until the operating areas have been confirmed.
 BOOKING_SUPPORTED_AREAS = {area.casefold() for area in env_list("BOOKING_SUPPORTED_AREAS")}
+
+CUSTOMER_SUPPORT_CHANNELS = {
+    field: value
+    for field in ("phone", "email", "hours")
+    if (value := os.getenv(f"CUSTOMER_SUPPORT_{field.upper()}", "").strip())
+}

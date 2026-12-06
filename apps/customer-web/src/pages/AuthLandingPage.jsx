@@ -51,6 +51,7 @@ const AuthLandingPage = () => {
                     <Link to="/track" className="inline-block text-sm font-semibold underline">
                         Track a package
                     </Link>
+          <Link to="/support" className="plush-nav-link">Help</Link>
                 </div>
             </div>
         </div>

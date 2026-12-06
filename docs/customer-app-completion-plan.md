@@ -44,8 +44,8 @@ Render PostgreSQL 18 remains the business database. Supabase is the chosen ident
 | Batch | Implementation | PR | Automated checks | Hosted acceptance |
 | --- | --- | --- | --- | --- |
 | Baseline tracking/photo fix | Merged | #52 | Passed: 98 tests | Pending confirmation |
-| 1. Reliable accounts and bookings | Implemented for review (`adcfa42`) | [#53](https://github.com/GideonOB/senderplus-web/pull/53) | Local checks recorded below | Pending |
-| 2. Complete customer experience | Not started | — | Pending | Pending |
+| 1. Reliable accounts and bookings | Merged (`1e60e80`) | [#53](https://github.com/GideonOB/senderplus-web/pull/53) | Local checks recorded below | Pending |
+| 2. Complete customer experience | Implemented for review | Prompt 2 PR | Local checks recorded below | Pending |
 | 3. Secure media and release readiness | Not started | — | Pending | Pending |
 
 For each batch, add the final commit, PR link, deployment identifier or URL, test results, remaining issues, and the date/person confirming hosted checks.
@@ -352,16 +352,28 @@ instructions and any business configuration still needed.
 
 ### Batch 2 acceptance
 
-- [ ] Home displays the signed-in customer's real deliveries and useful empty states.
-- [ ] Search, filters, counts and pagination cannot expose another account's data.
-- [ ] Customers can explicitly save either/both addresses after booking, set labels/defaults and reuse them from My addresses.
-- [ ] Saved-address actions are private and retry-safe; no implicit profile overwrite occurs, and edits do not alter existing bookings.
-- [ ] Shared tracking links work signed out and reveal public status only.
-- [ ] Refresh/retry behavior handles slow connections without excessive requests or stale private content.
-- [ ] Confirmations contain useful real information and no demo promises or false payment receipt.
-- [ ] Support requests are saved, actionable by authorized staff and visible only to permitted people.
-- [ ] Signed-out customers can reach genuine help; contact details are confirmed or omitted.
-- [ ] Navigation, visual styling and accessibility are consistent across customer pages.
+Prompt 2 proceeds at Gideon’s request while Prompt 1 hosted checks remain
+pending. Complete both hosted checklists before marking either batch accepted.
+
+On 6 December 2026, 50 frontend unit tests, 16 Chromium scenarios, and
+58 Django tests on PostgreSQL 18 passed. Chromium covered a 375-pixel viewport,
+keyboard submission, print rendering, mocked HTTP errors and account changes.
+The PostgreSQL suite exercised concurrent defaults and support replay, and
+an upgrade rehearsal preserved an existing booking and its original receipt.
+Lint, both authentication-mode builds and migration checks passed. The checks
+below record local verification. Hosted and physical-device checks remain
+pending in the [deployment checklist](deployment.md#prompt-2-rollout-and-hosted-smoke-test).
+
+- [x] Home displays the signed-in customer's real deliveries and useful empty states.
+- [x] Search, filters, counts and pagination cannot expose another account's data.
+- [x] Customers can explicitly save either/both addresses after booking, set labels/defaults and reuse them from My addresses.
+- [x] Saved-address actions are private and retry-safe; no implicit profile overwrite occurs, and edits do not alter existing bookings.
+- [x] Shared tracking links work signed out and reveal public status only.
+- [x] Refresh/retry behavior handles slow connections without excessive requests or stale private content.
+- [x] Confirmations contain useful real information and no demo promises or false payment receipt.
+- [x] Support requests are saved, actionable by authorized staff and visible only to permitted people.
+- [x] Signed-out customers can reach genuine help; contact details are confirmed or omitted.
+- [x] Navigation, visual styling and accessibility are consistent across customer pages.
 - [ ] Hosted verification is recorded before Batch 3 starts.
 
 ## Prompt 3 — Secure media and release readiness

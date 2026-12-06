@@ -53,3 +53,12 @@ The GhanaPostGPS wrapper still needs validation before production reliance.
 Design persisted events and idempotent operations with the initial workflows.
 Add workers and additional infrastructure when concrete workloads require them;
 this restructure does not provision services or introduce microservices.
+
+## Customer workspace and support
+
+The customer dashboard and search aggregate authorized Package rows in Django.
+Saved addresses and support tickets are separate account-owned records in
+Render PostgreSQL. Booking selections copy address values into the booking
+snapshot. PostgreSQL constraints and account row locks keep defaults and request
+replays consistent. Support replies and staff-only notes use separate tables.
+Operational delivery status remains independent of support status.

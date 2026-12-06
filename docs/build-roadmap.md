@@ -36,8 +36,14 @@ The customer batch adds recovery and verified account linking, service-aware
 booking and staff status paths, seven-day drafts, and idempotent creation.
 The private booking detail serves as the durable receipt. Hosted verification
 is tracked in the [customer completion plan](customer-app-completion-plan.md).
-Address books, customer support expansion, Storage migration and booking email
-remain in the later customer batches.
+Prompt 1 merged through PR #53. Hosted verification remains pending.
+
+### Prompt 2 implementation
+
+The customer dashboard, delivery search, address book, tracking refresh and
+sharing, print confirmation and private support workflow are implemented for
+review. Storage migration and booking email remain in Prompt 3. Driver and
+operations clients remain deferred.
 
 ## Outcome and release boundaries
 
