@@ -7,12 +7,13 @@ async function mockServices(context) {
     email: 'ama@example.com', email_confirmed_at: '2026-11-19T12:00:00Z',
     is_anonymous: false, user_metadata: {},
   };
+  let nextAccount = null;
   const profile = {
     first_name: 'Ama', last_name: 'Boateng', email: user.email, gender: 'female',
     phone_number: '0241234567', street: '1 Main Street', city: 'Accra', region: 'Greater Accra',
     ghana_post_gps: '', roles: ['customer'], profile_picture: null, email_verified: true,
   };
-  const observed = { bootstrapCount: 0, refreshCount: 0 };
+  const observed = { bootstrapCount: 0, refreshCount: 0, switchAccount: (account) => { nextAccount = account; } };
   const token = () => [
     Buffer.from(JSON.stringify({ alg: 'ES256', kid: 'test' })).toString('base64url'),
     Buffer.from(JSON.stringify({ sub: user.id, exp: Math.floor(Date.now() / 1000) + 3600,
@@ -28,8 +29,18 @@ async function mockServices(context) {
     if (url.pathname.endsWith('/signup')) {
       observed.signup = request.postDataJSON(); body = { user };
     } else if (url.pathname.endsWith('/token')) {
+      if (url.searchParams.get('grant_type') === 'password' && nextAccount) Object.assign(user, nextAccount);
       if (url.searchParams.get('grant_type') === 'refresh_token') observed.refreshCount++;
+      if (url.searchParams.get('grant_type') === 'pkce') {
+        const exchange = request.postDataJSON();
+        observed.recoveryExchanges = (observed.recoveryExchanges || 0) + 1;
+        if (!exchange.code_verifier || exchange.auth_code !== 'recovery-code' || observed.recoveryExchanges > 1) {
+          return route.fulfill({ status: 400, headers, json: { code: 'flow_state_not_found', msg: 'Expired or used' } });
+        }
+      }
       body = { access_token: token(), refresh_token: 'fake-refresh-token', expires_in: 3600, token_type: 'bearer', user };
+    } else if (url.pathname.endsWith('/recover')) {
+      observed.recoveryRequest = { body: request.postDataJSON(), redirect: url.searchParams.get('redirect_to') };
     } else if (url.pathname.endsWith('/user')) {
       if (request.method() === 'PUT') observed.password = request.postDataJSON();
       body = user;
@@ -55,18 +66,18 @@ async function mockServices(context) {
 test('signup uses email confirmation and does not copy passwords into metadata', async ({ page, context }) => {
   const observed = await mockServices(context);
   await page.goto('/signup?next=%2Fprofile');
-  await page.locator('#first_name').fill('Ama');
-  await page.locator('#last_name').fill('Boateng');
+  await page.getByLabel('Name', { exact: true }).fill('Ama Boateng');
   await expect(page.locator('#username')).toHaveCount(0);
-  await page.locator('#phone_number').fill('0241234567');
-  await page.locator('#street').fill('1 Main Street');
-  await page.locator('#city').fill('Accra');
+  await page.locator('#phone_number').fill('+44 20 7946 0123');
+  await expect(page.getByLabel('Street address')).toHaveCount(0);
   await page.locator('#email').fill('ama@example.com');
   await page.locator('#password').fill('TestPassword123!');
   await page.locator('button[type=submit]').click();
   await expect(page).toHaveURL(/\/confirm$/);
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
   expect(observed.signup.data.first_name).toBe('Ama');
+  expect(observed.signup.data.phone_number).toBe('+442079460123');
+  expect(observed.signup.data.gender).toBe('');
   expect(observed.signup.data).not.toHaveProperty('password');
 });
 
@@ -190,7 +201,7 @@ test('booking uploads a photo and tracking displays it only through the private 
   await context.route(`${apiOrigin}/deliveries/${publicTracking.tracking_id}`, async route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
     expect(route.request().headers().authorization).toMatch(/^Bearer /);
-    await route.fulfill({ headers: apiHeaders, json: { ...publicTracking, photo_url: photoPath } });
+    await route.fulfill({ headers: apiHeaders, json: { ...publicTracking, package_name: 'Books', photo_url: photoPath } });
   });
   await context.route(`${apiOrigin}${photoPath}`, route => route.fulfill({ contentType: 'image/gif', body: photoBytes }));
   let bookingData;
@@ -210,30 +221,29 @@ test('booking uploads a photo and tracking displays it only through the private 
 
   await signIn(page);
   await page.getByRole('button', { name: 'Send a Package' }).click();
-  const form = {
-    senderName: 'Ama Boateng',
-    senderPhone: '0241234567',
-    senderEmail: 'ama@example.com',
-    senderAddress: '1 Main Street',
-    recipientName: 'Kojo',
-    recipientPhone: '0555555555',
-    recipientAddress: 'Campus Hall',
-    packageName: 'Books',
-    type: 'Box',
-    weight: '2',
-  };
-  for (const [name, value] of Object.entries(form)) {
-    await page.locator(`[name="${name}"]`).fill(value);
-  }
-  await page.locator('[name="photo"]').setInputFiles({ name: 'booking.gif', mimeType: 'image/gif', buffer: photoBytes });
-  await page.getByRole('button', { name: 'Submit Package' }).click();
-  await expect(page).toHaveURL(/\/submit-success$/);
+  await fillBooking(page, 'bus_to_campus', 'sender');
+  const upload = { name: 'booking.gif', mimeType: 'image/gif', buffer: photoBytes };
+  await page.getByLabel(/Parcel photo/).setInputFiles(upload);
+  await expect(page.getByRole('img', { name: 'Selected parcel photo preview' })).toBeVisible();
+  await page.getByRole('button', { name: 'Remove photo' }).click();
+  await expect(page.getByRole('img', { name: 'Selected parcel photo preview' })).toHaveCount(0);
+  await page.getByLabel(/Parcel photo/).setInputFiles(upload);
+  await page.getByRole('button', { name: 'Review booking' }).click();
+  await expect(page.getByRole('heading', { name: 'Review your booking' })).toBeFocused();
+  await expect(page.getByText('GHS 0', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit details' }).click();
+  await expect(page.getByLabel('Parcel name')).toHaveValue('Books');
+  await page.getByRole('button', { name: 'Review booking' }).click();
+  await page.getByRole('button', { name: 'Confirm and submit' }).click();
+  await expect(page).toHaveURL(/\/deliveries\/own12345$/);
   await expect(page.getByText(publicTracking.tracking_id, { exact: true })).toBeVisible();
   expect(bookingData).toContain('name="sender_name"');
   expect(bookingData).not.toContain('booked_by');
   expect(bookingData).toContain('name="photo"; filename="booking.gif"');
 
-  await page.getByRole('button', { name: 'Track this package' }).click();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Books' })).toBeVisible();
+  await page.getByRole('link', { name: 'Track this delivery' }).click();
   await expect(page.getByLabel('Tracking ID')).toHaveValue(publicTracking.tracking_id);
   const result = await trackFromForm(page);
   await expect(result.getByText(privateSender)).toHaveCount(0);
@@ -433,4 +443,176 @@ test('My deliveries shows owned pages and details with loading, retry, empty and
   await page.goto('/deliveries/another-code');
   await expect(page.getByRole('alert')).toHaveText('Delivery not found.');
   await expect(page.getByText(olderDetail.recipient_address)).toHaveCount(0);
+});
+
+async function fillBooking(page, service, role) {
+  await page.getByLabel('Delivery service').selectOption(service);
+  await page.getByLabel(/Are you the sender/).selectOption(role);
+  if (role === 'sender') await expect(page.getByLabel('Pickup contact name')).toHaveValue('Ama Boateng');
+  if (role === 'recipient') await expect(page.getByLabel('Recipient name')).toHaveValue('Ama Boateng');
+  await page.getByLabel('Pickup contact name').fill('Pickup contact');
+  await page.getByLabel('Ghana pickup phone').fill('024 123 4567');
+  await page.getByLabel(service === 'bus_to_campus' ? 'Actual collection station or pickup location' : 'Actual pickup address').fill('Actual collection location');
+  await page.getByLabel('Pickup town or area').fill('Test area');
+  await page.getByLabel('Recipient name').fill('Recipient contact');
+  await page.getByLabel('Ghana delivery phone').fill('+233551234567');
+  await page.getByLabel('Actual delivery address or drop-off location').fill('Actual drop-off location');
+  await page.getByLabel('Delivery town or area').fill('Test area');
+  if (service === 'bus_to_campus') await page.getByLabel('Campus', { exact: true }).fill('Test campus');
+  await page.getByLabel('Parcel name').fill('Books');
+  await page.getByLabel('Contents', { exact: true }).selectOption('documents');
+  await page.getByLabel('Approximate packed size').selectOption('small');
+  await page.getByLabel('Number of parcels').fill('2');
+  await page.getByLabel('Do you know the total packed weight?').selectOption('false');
+  await page.getByLabel('Estimated total contents value (GHS)').fill('0');
+}
+
+test('mobile draft restores and a lost response retries with the same booking key', async ({ page, context }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await mockServices(context);
+  let bookingKey;
+  let attempts = 0;
+  await context.route(`${apiOrigin}/submit-package`, async route => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
+    const key = request.headers()['idempotency-key'];
+    expect(key).toMatch(/^[a-f0-9-]{36}$/);
+    if (request.method() === 'GET') {
+      expect(key).toBe(bookingKey);
+      return route.fulfill({ status: 404, headers: apiHeaders });
+    }
+    attempts++;
+    if (attempts === 1) {
+      bookingKey = key;
+      return route.abort('failed');
+    }
+    expect(key).toBe(bookingKey);
+    return route.fulfill({ headers: apiHeaders, json: { tracking_id: publicTracking.tracking_id } });
+  });
+  await context.route(`${apiOrigin}/deliveries/${publicTracking.tracking_id}`, route => route.fulfill({
+    headers: apiHeaders, json: { ...publicTracking, package_name: 'Books' },
+  }));
+  await signIn(page);
+  await page.goto('/submit');
+  await fillBooking(page, 'doorstep', 'recipient');
+  await page.reload();
+  await expect(page.getByText('Draft restored from this browser.')).toBeVisible();
+  await expect(page.getByLabel('Parcel name')).toHaveValue('Books');
+  expect(await page.locator("html").evaluate(element => element.scrollWidth)).toBe(375);
+  await page.getByRole('button', { name: 'Review booking' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Review your booking' })).toBeFocused();
+  await page.getByRole('button', { name: 'Confirm and submit' }).evaluate(button => {
+    button.click();
+    button.click();
+  });
+  await expect(page.getByRole('alert')).toContainText('Connection interrupted');
+  expect(attempts).toBe(1);
+  await page.reload();
+  await page.getByRole('button', { name: 'Check or retry booking' }).click();
+  await expect(page).toHaveURL('/deliveries/own12345');
+  expect(attempts).toBe(2);
+  await page.goto('/submit-success');
+  await expect(page.getByRole('heading', { name: 'No booking receipt at this link' })).toBeVisible();
+});
+
+test('PKCE recovery can request a new link, blocks other browsers and handles used links', async ({ page, context, browser }) => {
+  const observed = await mockServices(context);
+  await page.goto('/login');
+  await page.getByRole('link', { name: 'Forgot password?' }).click();
+  await page.getByLabel('Email').fill('ama@example.com');
+  await page.getByRole('button', { name: 'Send reset link' }).click();
+  await expect(page.getByRole('status')).toContainText('If an account can receive');
+  expect(observed.recoveryRequest.body.code_challenge).toBeTruthy();
+  const link = new URL(observed.recoveryRequest.redirect);
+  expect(link.pathname).toBe('/auth/recovery');
+  link.searchParams.set('code', 'recovery-code');
+  link.searchParams.set('next', 'https://example.org/');
+  const different = await browser.newContext();
+  try {
+    await mockServices(different);
+    const other = await different.newPage();
+    await other.goto(link.toString());
+    await expect(other.getByRole('alert')).toContainText('different browser');
+    await other.getByRole('link', { name: 'Request a fresh link' }).click();
+    await expect(other).toHaveURL(/\/forgot-password$/);
+  } finally {
+    await different.close();
+  }
+  const callback = await context.newPage();
+  await callback.goto(link.toString());
+  await expect(callback).toHaveURL(/\/auth\/recovery$/);
+  await callback.getByLabel('New password', { exact: true }).fill('UpdatedPassword123!');
+  await callback.getByLabel('Confirm new password').fill('DifferentPassword123!');
+  await callback.getByRole('button', { name: 'Update password' }).click();
+  await expect(callback.getByRole('alert')).toHaveText('The passwords must match.');
+  await callback.getByLabel('Confirm new password').fill('UpdatedPassword123!');
+  await callback.getByRole('button', { name: 'Update password' }).click();
+  await expect(callback.getByRole('status')).toHaveText('Password updated. Sign in with your new password.');
+  expect(observed.password.password).toBe('UpdatedPassword123!');
+  expect(observed.bootstrapCount).toBe(0);
+  await callback.goto(link.toString());
+  await expect(callback.getByRole('alert')).toContainText('already used');
+  await callback.goto('/auth/recovery?error_code=otp_expired');
+  await expect(callback.getByRole('alert')).toContainText('expired');
+});
+
+test('a restored booking draft stays with its original account after logout', async ({ page, context }) => {
+  const observed = await mockServices(context);
+  await signIn(page);
+  await page.goto('/submit');
+  await page.getByLabel('Delivery service').selectOption('doorstep');
+  await page.getByLabel('Parcel name').fill('Original account parcel');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await expect(page).toHaveURL('/login');
+  observed.switchAccount({ id: '22222222-2222-4222-8222-222222222222', email: 'other@example.com' });
+  await page.getByLabel('Email').fill('other@example.com');
+  await page.getByLabel('Password', { exact: true }).fill('TestPassword123!');
+  await page.getByRole('button', { name: 'Log In', exact: true }).click();
+  await expect(page).toHaveURL('/home');
+  await page.goto('/submit');
+  await expect(page.getByLabel('Delivery service')).toHaveValue('');
+  await page.getByLabel('Delivery service').selectOption('doorstep');
+  await expect(page.getByLabel('Parcel name')).toHaveValue('');
+});
+
+test('legacy account linking verifies the previous password and an email code', async ({ page, context }) => {
+  await mockServices(context);
+  let linked = false;
+  const requests = [];
+  await context.route(`${apiOrigin}/auth/session`, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
+    return route.fulfill(linked ? { headers: apiHeaders, json: {
+      profile: { first_name: 'Ama', email: 'ama@example.com', roles: ['customer'] },
+    } } : { status: 409, headers: apiHeaders, json: { code: 'account_link_required', detail: 'Link account' } });
+  });
+  await context.route(`${apiOrigin}/auth/signin`, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
+    expect(route.request().postDataJSON()).toMatchObject({ email: 'ama@example.com', password: 'OldPassword123!' });
+    requests.push('password');
+    return route.fulfill({ headers: apiHeaders, json: { requires_otp: true, email: 'ama@example.com', challenge_token: 'challenge' } });
+  });
+  await context.route(`${apiOrigin}/auth/verify-code`, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
+    expect(route.request().postDataJSON()).toMatchObject({ code: '123456', challenge_token: 'challenge', purpose: 'signin_device' });
+    requests.push('code');
+    return route.fulfill({ headers: apiHeaders, json: { token: 'verified-legacy-token' } });
+  });
+  await context.route(`${apiOrigin}/auth/link-supabase`, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
+    expect(route.request().headers().authorization).toBe('Token verified-legacy-token');
+    expect(route.request().postDataJSON().access_token).toBeTruthy();
+    requests.push('linked');
+    linked = true;
+    return route.fulfill({ headers: apiHeaders, json: {} });
+  });
+  await page.goto('/login');
+  await completeSignIn(page, '/link-account');
+  await page.getByLabel('Previous Sender+ password').fill('OldPassword123!');
+  await page.getByRole('button', { name: 'Send verification code' }).click();
+  await page.getByLabel('Verification code from your email').fill('123456');
+  await page.getByRole('button', { name: 'Verify and link account' }).click();
+  await expect(page).toHaveURL('/home');
+  expect(requests).toEqual(['password', 'code', 'linked']);
 });

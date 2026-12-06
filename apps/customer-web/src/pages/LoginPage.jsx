@@ -33,6 +33,10 @@ const LoginPage = () => {
       }
       navigate(next, { replace: true });
     } catch (err) {
+      if (err.code === "account_link_required") {
+        navigate("/link-account");
+        return;
+      }
       setError(err.message || "Sign in failed.");
     } finally {
       setLoading(false);
@@ -99,6 +103,7 @@ const LoginPage = () => {
           </button>
         </form>
 
+        {usesSupabase && <Link to="/forgot-password" className="plush-nav-link mt-4 inline-block">Forgot password?</Link>}
         <p className="mt-5 text-sm text-slate-600">
           New here?{" "}
           <Link to={`/signup?next=${encodeURIComponent(next)}`} className="font-semibold text-sky-600 transition hover:text-sky-500">

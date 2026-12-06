@@ -38,6 +38,16 @@ class AccountsApiTests(TestCase):
         self.assertTrue(CustomerProfile.objects.filter(user=user).exists())
         self.assertFalse(Token.objects.filter(user=user).exists())
 
+    def test_minimal_signup_accepts_international_account_contact(self):
+        response = self.client.post("/auth/signup", {
+            "first_name": "Ama", "email": "minimal@example.com", "password": "securepass123",
+            "phone_number": "+44 20 7946 0123",
+        })
+        self.assertEqual(response.status_code, 201, response.data)
+        profile = CustomerProfile.objects.get(user__email="minimal@example.com")
+        self.assertEqual(profile.phone_number, "+442079460123")
+        self.assertEqual((profile.gender, profile.address, profile.street), ("", "", ""))
+
     def test_verify_signup_code_returns_token(self):
         payload = {
             "email": "verified@example.com",
@@ -488,4 +498,4 @@ class AccountsApiTests(TestCase):
             format="json",
         )
         self.assertEqual(update_response.status_code, 200)
-        self.assertEqual(update_response.data["phone_number"], "0242222222")
+        self.assertEqual(update_response.data["phone_number"], "+233242222222")

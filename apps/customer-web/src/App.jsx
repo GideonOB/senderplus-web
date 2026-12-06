@@ -1,5 +1,5 @@
 // src/App.jsx
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, Link } from "react-router-dom";
 import AuthLandingPage from "./pages/AuthLandingPage";
 import ConfirmCodePage from "./pages/ConfirmCodePage";
 import HomePage from "./pages/HomePage";
@@ -7,7 +7,8 @@ import SubmitPage from "./pages/SubmitPage";
 import TrackPage from "./pages/TrackPage";
 import { DeliveryDetailPage, MyDeliveriesPage } from "./pages/MyDeliveriesPage";
 import SupportPage from "./pages/SupportPage";
-import SubmitSuccessPage from "./pages/SubmitSuccessPage";
+import PasswordRecoveryPage from "./pages/PasswordRecoveryPage";
+import LinkAccountPage from "./pages/LinkAccountPage";
 import { ThemeProvider } from "./themeContext";
 import { AuthProvider } from "./authContext";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -29,6 +30,11 @@ function App() {
             <Route path="/signup" element={<SignupPage />} />
             <Route path="/confirm" element={AUTH_PROVIDER === "supabase" ? <EmailConfirmationPage /> : <ConfirmCodePage />} />
             <Route path="/auth/callback" element={<AuthCallbackPage />} />
+            {AUTH_PROVIDER === "supabase" && <>
+              <Route path="/forgot-password" element={<PasswordRecoveryPage key="request" />} />
+              <Route path="/auth/recovery" element={<PasswordRecoveryPage key="callback" callback />} />
+              <Route path="/link-account" element={<LinkAccountPage />} />
+            </>}
 
             <Route
               path="/home"
@@ -50,7 +56,10 @@ function App() {
               path="/submit-success"
               element={
                 <ProtectedRoute>
-                  <SubmitSuccessPage />
+                  <main className="auth-shell"><section className="auth-card space-y-4 p-7">
+                    <h1 className="text-2xl font-bold">No booking receipt at this link</h1>
+                    <Link to="/deliveries" className="plush-nav-link">Find a booking in My deliveries</Link>
+                  </section></main>
                 </ProtectedRoute>
               }
             />

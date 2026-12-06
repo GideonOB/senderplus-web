@@ -1,12 +1,12 @@
 # Authentication rollout
 
-This phase adds Supabase email/password identity and Django business roles, disabled
-by default. The current customer login remains available with `VITE_AUTH_PROVIDER=legacy`.
-No live environment variables, Supabase settings or production data were changed.
+Supabase provides customer email/password identity and Django enforces business
+roles. Legacy sign-in remains available with `VITE_AUTH_PROVIDER=legacy`. Prompt 1
+adds self-service recovery and customer account linking without changing live
+configuration or production records.
 
-Senderplus project: `https://qssrvrhizirzcsygqpfg.supabase.co`. The connected Supabase
-account could not access this project during implementation. Real email delivery,
-signing keys and live sign-in still require project-level verification.
+Senderplus project: `https://qssrvrhizirzcsygqpfg.supabase.co`. Existing hosted signup email and sign-in were reported working. Recovery email
+and the new hosted flows still need a controlled smoke test.
 
 ## Responsibilities and permissions
 
@@ -38,7 +38,7 @@ endpoints remain public in this phase; the delivery API is not yet launch-ready.
 
 ## Configure Supabase before activation
 
-1. Reconnect Supabase with access to the Senderplus organization/project.
+1. Reuse the existing Senderplus project and its working Auth email configuration.
 2. Enable email/password sign-in with email confirmation. Use an asymmetric signing
    key (ES256 preferred, RS256 supported). Set minimum password length to at least
    eight, require the current password for changes, and enable secure password
@@ -47,10 +47,13 @@ endpoints remain public in this phase; the delivery API is not yet launch-ready.
 3. Configure custom SMTP before inviting testers outside the Supabase organization.
    Default mail has recipient/send limits. Keep confirmation enabled and test
    signup, resend and password-change emails with real inboxes.
-4. Set Site URL to the approved customer origin. Allow callback URLs including the
-   `next` query string. Example patterns:
+4. Keep Site URL on the approved customer origin. Allow confirmation callback URLs
+   including the `next` query string, plus separate recovery callback URLs. Example patterns:
    `https://senderplus.netlify.app/auth/callback**` and
-   `http://localhost:5173/auth/callback**`. Match the actual browser origin;
+   `http://localhost:5173/auth/callback**`. Add the recovery equivalents
+   `https://senderplus.netlify.app/auth/recovery**` and
+   `http://localhost:5173/auth/recovery**` for approved origins. The Supabase SDK
+   may append a flow ID. Match the actual browser origin;
    `localhost` and `127.0.0.1` differ. Add only approved preview origins.
    The app builds callback URLs itself and allowlists internal `next` destinations.
 5. Use the standard confirmation-link template. PKCE confirmation must open in
@@ -94,9 +97,11 @@ a rebuild. Future clients use the same identity/API contract with separate build
    header and JSON `{ "access_token": "<Supabase access token>" }`.
    Both accounts need the same verified email. This preserves the Django user,
    profile and roles and retires legacy passwords, tokens, codes and trusted devices.
-   Test with a disposable account first. There is no self-service migration screen
-   yet. Staff/superuser accounts need a separately reviewed migration procedure;
-   this endpoint rejects them.
+   The web linking form obtains legacy proof by checking the previous password
+   and the legacy email device-verification code. Test with a disposable account
+   first. Staff, superusers and Django dispatcher, manager and admin roles require
+   a separately reviewed administrator-assisted migration. This endpoint rejects
+   them without modifying roles or sign-in credentials.
 5. Complete the migration plan before switching the live customer frontend.
    Email matches alone return `409 account_link_required` and never link accounts.
 
@@ -117,8 +122,7 @@ without a separate recovery plan.
   expiry: local verification is not per-request revocation checking. Use Django
   account disablement for immediate application access removal. JWKS are cached
   for five minutes; account for Supabase's caches during key rotation.
-- Staff MFA, self-service account migration, email-change/account-deletion
-  synchronization and delivery object permissions remain pre-launch work.
+- Staff MFA and email-change/account-deletion synchronization remain pre-launch work.
 - Signup metadata seeds validated profile fields once; later edits stay in Django.
 - Cloudinary/profile uploads remain until the private Storage integration.
 
@@ -131,6 +135,30 @@ and in-memory email. Before activation, verify real signup/confirmation, login,
 reload, expiry/refresh, password email, logout, disabled-user rejection and role
 revocation against the Senderplus project.
 
+## Password recovery and profile changes
+
+Supabase mode includes **Forgot password** on sign-in. The app calls
+`resetPasswordForEmail` with a fixed same-origin recovery callback. Keep the
+current SMTP setup and confirm that the reset template uses Supabase's generated
+confirmation URL. The response uses the same success wording whether or not the
+email can receive a reset link. The callback exchanges the one-time PKCE code
+with the original browser's verifier. It uses an isolated in-memory recovery
+session for `updateUser` and ends that session on success.
+
+Open the email in the browser where the request started. If a link is opened
+elsewhere, expires, has been used, or the browser data is cleared, request a
+fresh link in the browser you want to use. Close and reopen the recovery flow
+with a fresh link if the callback page is reloaded before the password is updated.
+Recovery does not consume a redirect destination from the link. The existing
+email-confirmation callback continues to allow only safe internal destinations.
+
+Name, email, password and phone are sufficient for signup. Gender and address
+are optional. The browser accepts international numbers with an explicit `+`
+country code, and Ghana numbers may also be entered in local form. First sign-in
+normalizes supplied phone metadata while allowing missing metadata for older
+identities. Existing Django profile values are preserved. Changing a phone
+normalizes it, while unrelated edits can leave older formats untouched.
+
 ## Upstream references
 
 - [JWT verification](https://supabase.com/docs/guides/auth/jwts)
@@ -138,3 +166,5 @@ revocation against the Senderplus project.
 - [Password security](https://supabase.com/docs/guides/auth/password-security)
 - [Custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
 - [Redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls)
+- [Password reset API](https://supabase.com/docs/reference/javascript/auth-resetpasswordforemail)
+- [PKCE flow](https://supabase.com/docs/guides/auth/sessions/pkce-flow)

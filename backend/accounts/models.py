@@ -3,15 +3,10 @@ import random
 import uuid
 
 from django.conf import settings
-from django.core.validators import RegexValidator
 from django.db import models
 from django.utils import timezone
 
-
-ghana_phone_validator = RegexValidator(
-    regex=r"^(\+233|0)\d{9}$",
-    message="Enter a valid Ghana phone number (e.g., +233241234567 or 0241234567).",
-)
+from .phones import validate_account_phone
 
 
 class CustomerProfile(models.Model):
@@ -27,14 +22,14 @@ class CustomerProfile(models.Model):
         on_delete=models.CASCADE,
         related_name="customer_profile",
     )
-    phone_number = models.CharField(max_length=20, validators=[ghana_phone_validator])
+    phone_number = models.CharField(max_length=20, validators=[validate_account_phone])
     street = models.CharField(max_length=255, blank=True, default="")
     city = models.CharField(max_length=120, blank=True, default="")
     region = models.CharField(max_length=120, blank=True, default="")
     ghana_post_gps = models.CharField(max_length=40, blank=True, default="")
     gender = models.CharField(max_length=10, choices=GENDER_CHOICES, blank=True, default="")
     profile_picture = models.ImageField(upload_to="profiles/", blank=True, null=True)
-    address = models.CharField(max_length=255)
+    address = models.CharField(max_length=255, blank=True)
     email_verified = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -1,16 +1,14 @@
+from uuid import uuid4
+
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
-from django.core.validators import RegexValidator
+from django.db import transaction
 from rest_framework import serializers
 
 from .models import CustomerProfile, EmailVerificationCode, UserRole
+from .phones import normalize_account_phone
 
 User = get_user_model()
-
-ghana_phone_validator = RegexValidator(
-    regex=r"^(\+233|0)\d{9}$",
-    message="Enter a valid Ghana phone number (e.g., +233241234567 or 0241234567).",
-)
 
 GHANA_REGIONS = [
     "Ahafo",
@@ -34,11 +32,12 @@ GHANA_REGIONS = [
 
 class CustomerProfileSerializer(serializers.ModelSerializer):
     roles = serializers.SerializerMethodField()
-    first_name = serializers.CharField(source="user.first_name", required=False)
-    last_name = serializers.CharField(source="user.last_name", required=False)
+    first_name = serializers.CharField(source="user.first_name", required=False, max_length=150)
+    last_name = serializers.CharField(source="user.last_name", required=False, allow_blank=True, max_length=150)
     username = serializers.CharField(source="user.username", read_only=True)
     email = serializers.EmailField(source="user.email", read_only=True)
     profile_picture = serializers.ImageField(required=False, allow_null=True)
+    phone_number = serializers.CharField(required=False, max_length=40, allow_blank=True)
 
     class Meta:
         model = CustomerProfile
@@ -63,6 +62,11 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
     def get_roles(self, instance):
         return list(instance.user.senderplus_roles.order_by("role").values_list("role", flat=True))
 
+    def validate_phone_number(self, value):
+        if self.instance and value == self.instance.phone_number:
+            return value
+        return normalize_account_phone(value)
+
     def update(self, instance, validated_data):
         user_data = validated_data.pop("user", {})
         for attr, value in validated_data.items():
@@ -80,16 +84,16 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
 
 
 class SignupSerializer(serializers.Serializer):
-    username = serializers.CharField(required=True, allow_blank=False, max_length=150)
+    username = serializers.CharField(required=False, allow_blank=False, max_length=150)
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True, min_length=8)
-    first_name = serializers.CharField(required=True, allow_blank=False)
-    last_name = serializers.CharField(required=True, allow_blank=False)
-    gender = serializers.ChoiceField(choices=CustomerProfile.GENDER_CHOICES)
-    phone_number = serializers.CharField(validators=[ghana_phone_validator])
-    street = serializers.CharField(required=True, allow_blank=False, max_length=255)
-    city = serializers.CharField(required=True, allow_blank=False, max_length=120)
-    region = serializers.ChoiceField(choices=GHANA_REGIONS)
+    first_name = serializers.CharField(max_length=150)
+    last_name = serializers.CharField(required=False, allow_blank=True, max_length=150)
+    gender = serializers.ChoiceField(choices=CustomerProfile.GENDER_CHOICES, required=False, allow_blank=True)
+    phone_number = serializers.CharField(max_length=40)
+    street = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    city = serializers.CharField(required=False, allow_blank=True, max_length=120)
+    region = serializers.ChoiceField(choices=GHANA_REGIONS, required=False, allow_blank=True)
     ghana_post_gps = serializers.CharField(
         required=False, allow_blank=True, max_length=40
     )
@@ -110,23 +114,27 @@ class SignupSerializer(serializers.Serializer):
             )
         return email
 
+    def validate_phone_number(self, value):
+        return normalize_account_phone(value)
+
+    @transaction.atomic
     def create(self, validated_data):
         user = User.objects.create_user(
-            username=validated_data["username"],
+            username=validated_data.get("username") or f"customer_{uuid4().hex}",
             email=validated_data["email"],
             password=validated_data["password"],
             first_name=validated_data["first_name"],
-            last_name=validated_data["last_name"],
+            last_name=validated_data.get("last_name", ""),
         )
         CustomerProfile.objects.create(
             user=user,
-            gender=validated_data["gender"],
+            gender=validated_data.get("gender", ""),
             phone_number=validated_data["phone_number"],
-            street=validated_data["street"],
-            city=validated_data["city"],
-            region=validated_data["region"],
+            street=validated_data.get("street", ""),
+            city=validated_data.get("city", ""),
+            region=validated_data.get("region", ""),
             ghana_post_gps=validated_data.get("ghana_post_gps", ""),
-            address=f'{validated_data["street"]}, {validated_data["city"]}, {validated_data["region"]}',
+            address=", ".join(validated_data[key] for key in ("street", "city", "region") if validated_data.get(key))[:255],
         )
         UserRole.objects.get_or_create(user=user, role=UserRole.Role.CUSTOMER)
         return user

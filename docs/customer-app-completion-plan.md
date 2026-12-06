@@ -44,7 +44,7 @@ Render PostgreSQL 18 remains the business database. Supabase is the chosen ident
 | Batch | Implementation | PR | Automated checks | Hosted acceptance |
 | --- | --- | --- | --- | --- |
 | Baseline tracking/photo fix | Merged | #52 | Passed: 98 tests | Pending confirmation |
-| 1. Reliable accounts and bookings | Not started | — | Pending | Pending |
+| 1. Reliable accounts and bookings | Implemented for review | Prompt 1 PR | Local checks recorded below | Pending |
 | 2. Complete customer experience | Not started | — | Pending | Pending |
 | 3. Secure media and release readiness | Not started | — | Pending | Pending |
 
@@ -251,20 +251,31 @@ and open the Batch 1 PR.
 
 ### Batch 1 acceptance
 
-- [ ] Signup requires name, email, password and phone; gender is optional and an address is not required.
-- [ ] International account numbers and Ghana operational contacts survive entry, review, submission and retrieval correctly.
-- [ ] New bookings require estimated contents value in GHS; unknown weight remains unset rather than zero or a guessed measurement.
-- [ ] Unknown-weight bookings capture useful item/size/count information and authorized staff can find and handle clarification needs.
-- [ ] Invalid values receive useful frontend and backend errors; existing records retain their data.
-- [ ] Password recovery succeeds; expired/reused links offer safe recovery.
-- [ ] Customer account linking requires verified identity proof; privileged roles remain protected.
-- [ ] Sender and recipient can each book either service; booking-for-someone-else and editable contact autofill work without changing account ownership.
-- [ ] Both service types collect the right pickup/drop-off details and show appropriate statuses; doorstep tracking has no forced bus/campus milestones.
-- [ ] Role choices cannot spoof ownership or modify operational status, and booking addresses do not silently overwrite the profile.
-- [ ] Drafts recover correctly and do not appear after another account signs in.
-- [ ] Double clicks, concurrent requests and timeout retries create one booking.
-- [ ] Permanent booking links reopen correctly; invalid direct success-page visits do not imply a booking.
-- [ ] Existing authentication, public tracking and private delivery-access tests remain green.
+Checked items below refer to local automated verification. Supabase email,
+deployed services, and physical-device checks still need hosted acceptance.
+
+Local verification on 6 December 2026 covered 48 customer unit tests, 11 Chromium
+scenarios with mocked Auth and API responses, and 52 Django tests on PostgreSQL
+18. The concurrent case used independent database connections and checked for
+one stored booking and one uploaded file. A PostgreSQL migration rehearsal kept
+an older booking's ownership, status, photo pointer and legacy weight, as well
+as its account's existing profile. Lint and both authentication-mode builds
+passed. The [hosted smoke test](deployment.md#prompt-1-hosted-smoke-test) remains pending.
+
+- [x] Signup requires name, email, password and phone; gender is optional and an address is not required.
+- [x] International account numbers and Ghana operational contacts survive entry, review, submission and retrieval correctly.
+- [x] New bookings require estimated contents value in GHS; unknown weight remains unset rather than zero or a guessed measurement.
+- [x] Unknown-weight bookings capture useful item/size/count information and authorized staff can find and handle clarification needs.
+- [x] Invalid values receive useful frontend and backend errors; existing records retain their data.
+- [x] Password recovery succeeds; expired/reused links offer safe recovery.
+- [x] Customer account linking requires verified identity proof; privileged roles remain protected.
+- [x] Sender and recipient can each book either service; booking-for-someone-else and editable contact autofill work without changing account ownership.
+- [x] Both service types collect the right pickup/drop-off details and show appropriate statuses; doorstep tracking has no forced bus/campus milestones.
+- [x] Role choices cannot spoof ownership or modify operational status, and booking addresses do not silently overwrite the profile.
+- [x] Drafts recover correctly and do not appear after another account signs in.
+- [x] Double clicks, concurrent requests and timeout retries create one booking.
+- [x] Permanent booking links reopen correctly; invalid direct success-page visits do not imply a booking.
+- [x] Existing authentication, public tracking and private delivery-access tests remain green.
 - [ ] Hosted verification is recorded before Batch 2 starts.
 
 ## Prompt 2 — Complete customer experience
