@@ -45,7 +45,7 @@ Render PostgreSQL 18 remains the business database. Supabase is the chosen ident
 | --- | --- | --- | --- | --- |
 | Baseline tracking/photo fix | Merged | #52 | Passed: 98 tests | Pending confirmation |
 | 1. Reliable accounts and bookings | Merged (`1e60e80`) | [#53](https://github.com/GideonOB/senderplus-web/pull/53) | Local checks recorded below | Pending |
-| 2. Complete customer experience | Implemented for review | Prompt 2 PR | Local checks recorded below | Pending |
+| 2. Complete customer experience | Implemented for review (`c2fc5ee`) | [#54](https://github.com/GideonOB/senderplus-web/pull/54) | Local checks recorded below | Pending |
 | 3. Secure media and release readiness | Not started | — | Pending | Pending |
 
 For each batch, add the final commit, PR link, deployment identifier or URL, test results, remaining issues, and the date/person confirming hosted checks.
