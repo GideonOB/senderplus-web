@@ -24,6 +24,8 @@ from .photo_parser import BoundedPhotoParser
 from .private_media import attach_photo, stage_photo
 from .serializers import (
     BookingCreateSerializer,
+    GENERAL_INPUT_FIELDS,
+    GeneralBookingSerializer,
     PackageCreateSerializer,
     PackageDetailSerializer,
     PackageSummarySerializer,
@@ -49,6 +51,8 @@ def booking_receipt(package):
 
 def booking_fingerprint(data):
     fields = {key: data.getlist(key) for key in BookingCreateSerializer.Meta.fields if key != "photo"}
+    # Preserve the exact input set hashed by previous clients. Include new intent only when sent.
+    fields.update({key: data.getlist(key) for key in GENERAL_INPUT_FIELDS if key in data})
     # Older receipt fingerprints did not include optional region fields.
     for field in ("pickup_region", "delivery_region"):
         if not fields[field]:
@@ -80,7 +84,10 @@ class SubmitPackageView(APIView):
         return super().get_throttles()
 
     def post(self, request):
-        modern = request.headers.get("Idempotency-Key") or any(
+        general = request.data.get("service") == Package.Service.GENERAL or any(
+            key in request.data for key in GENERAL_INPUT_FIELDS
+        )
+        modern = general or request.headers.get("Idempotency-Key") or any(
             field in request.data for field in ("service", "booking_role", "weight_known")
         )
         key = booking_key(request) if modern else None
@@ -98,7 +105,9 @@ class SubmitPackageView(APIView):
             if existing:
                 return self.replay(existing, fingerprint)
 
-        serializer_type = BookingCreateSerializer if modern else PackageCreateSerializer
+        serializer_type = PackageCreateSerializer
+        if modern:
+            serializer_type = GeneralBookingSerializer if general else BookingCreateSerializer
         serializer = serializer_type(data=request.data)
         serializer.is_valid(raise_exception=True)
         serializer.validated_data.pop("photo", None)
@@ -111,10 +120,12 @@ class SubmitPackageView(APIView):
                 existing = Package.objects.filter(booked_by=owner, idempotency_key=key).first()
                 if existing:
                     return self.replay(existing, fingerprint)
-            media = attach_photo(staged, owner, PrivateMedia.Purpose.PARCEL) if staged else None
             package = serializer.save(
-                booked_by=owner, private_photo=media, idempotency_key=key, request_fingerprint=fingerprint,
+                booked_by=owner, idempotency_key=key, request_fingerprint=fingerprint,
             )
+            if staged:
+                package.private_photo = attach_photo(staged, owner, PrivateMedia.Purpose.PARCEL)
+                package.save(update_fields=["private_photo"])
             enqueue_confirmation(package, owner)
         return booking_receipt(package)
 
@@ -156,12 +167,15 @@ class MyDeliveryListView(BookedDeliveriesMixin, generics.ListAPIView):
         query = self.request.query_params
         search = query.get("q", "").strip()
         service = query.get("service", "")
+        purpose = query.get("purpose", "")
         phase = query.get("status", "")
         errors = {}
         if len(search) > 100:
             errors["q"] = "Use 100 characters or fewer."
         if service and service not in Package.Service.values:
             errors["service"] = "Choose a supported service."
+        if purpose and purpose not in Package.Purpose.values:
+            errors["purpose"] = "Choose a delivery purpose."
         if phase and phase not in dict(STATUS_CHOICES):
             errors["status"] = "Choose a valid delivery status."
         if errors:
@@ -173,6 +187,8 @@ class MyDeliveryListView(BookedDeliveriesMixin, generics.ListAPIView):
             )
         if service:
             deliveries = deliveries.filter(service=service)
+        if purpose:
+            deliveries = deliveries.filter(purpose=purpose)
         if phase:
             deliveries = deliveries.filter(status=phase)
         return deliveries.order_by("-created_at", "-pk")

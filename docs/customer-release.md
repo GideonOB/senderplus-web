@@ -152,7 +152,7 @@ automatic processing and delivery evidence.
 3. Carry forward the [Prompt 1](deployment.md#prompt-1-hosted-smoke-test) and
    [Prompt 2](deployment.md#prompt-2-rollout-and-hosted-smoke-test) checklists.
    In particular, verify account signup, confirmation, recovery and linking,
-   both booking services and all roles, unknown weight, retries, search,
+   legacy campus and doorstep receipts, general bookings in all roles, unknown weight, retries, search,
    address reuse, public/private tracking and private support on hosted services.
 4. Verify on two controlled accounts that the public and authenticated Storage
    endpoints cannot retrieve or list private uploads directly, and another
@@ -182,3 +182,7 @@ confirmed coverage, price, contacts, service and refund policies, and Gmail repl
 Provider references: [Storage access control](https://supabase.com/docs/guides/storage/security/access-control),
 [Storage changelog](https://github.com/supabase/storage/releases/tag/v1.104.3),
 [Signed URLs](https://supabase.com/docs/reference/javascript/storage-from-createsignedurl).
+
+For the general dashboard and business-profile schema, apply the subsequent
+API-first rollout and exercise the hosted business ownership and legacy
+receipt cases. [General booking rollout](deployment.md#general-booking-and-dashboard-rollout)

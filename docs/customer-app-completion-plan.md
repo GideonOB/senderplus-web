@@ -1,14 +1,14 @@
-# Customer app completion plan: three implementation prompts
+# Customer app completion plan
 
 Created: 5 December 2026  
-Product decisions updated: 6 December 2026  
+Product decisions updated: 9 December 2026<br>
 Repository: GideonOB/senderplus-web  
 Baseline: main commit `0afaa1b6620e934d6e794ceaa970baf6a642370d` (merged PR #52)  
 Current priority: complete and verify the customer web app before starting the driver app.
 
 ## Purpose and scope
 
-Use this document to finish the existing customer app in three substantial, sequential implementation batches. Each batch should produce a reviewable pull request, working frontend and backend changes, appropriate tests, and deployment notes. Three prompts define the scope; they do not guarantee that no follow-up fixes will be necessary.
+Batches 1–3 record the original customer implementation. The current dashboard and general booking revision builds on their authentication, delivery and private-media contracts. Use the progress tracker and pilot gate to distinguish local verification from hosted acceptance.
 
 The immediate target is a reliable customer app for a controlled pilot. Passing the customer acceptance checks is the gate for beginning driver-app development. Public launch additionally requires confirmed commercial rules, production email, and the wider launch checks in the [product roadmap](build-roadmap.md).
 
@@ -16,7 +16,7 @@ Customer-facing backend work is included. Driver screens, a separate operations 
 
 This sequence takes precedence over the earlier proposal to build driver assignments immediately after booking ownership.
 
-## Starting position
+## Starting position before Prompt 1
 
 | Item | Evidence and current status |
 | --- | --- |
@@ -30,7 +30,7 @@ This sequence takes precedence over the earlier proposal to build driver assignm
 
 Render PostgreSQL 18 remains the business database. Supabase is the chosen identity and private-media provider; Django remains responsible for business permissions. No new paid service is authorized.
 
-## How to use the prompts
+## Original batch instructions
 
 1. Start with the latest main branch and read this document, applicable repository instructions, and the linked technical documentation.
 2. Use the common instructions below together with one numbered prompt. Start with Prompt 1.
@@ -46,30 +46,37 @@ Render PostgreSQL 18 remains the business database. Supabase is the chosen ident
 | Baseline tracking/photo fix | Merged | #52 | Passed: 98 tests | Pending confirmation |
 | 1. Reliable accounts and bookings | Merged (`1e60e80`) | [#53](https://github.com/GideonOB/senderplus-web/pull/53) | Local checks recorded below | Pending |
 | 2. Complete customer experience | Merged (`335b744`) | [#54](https://github.com/GideonOB/senderplus-web/pull/54) | Local checks recorded below | Pending |
-| 3. Secure media and release readiness | Implemented for review (`08d933c`) | [#55](https://github.com/GideonOB/senderplus-web/pull/55) | Local checks recorded below | Pending |
+| 3. Secure media and release readiness | Merged (`116e3bc`) | [#55](https://github.com/GideonOB/senderplus-web/pull/55) | Local checks recorded below | Pending |
+| General booking, business details and dashboard | Implemented for review (`8bccb1c`) | [#56](https://github.com/GideonOB/senderplus-web/pull/56) | Local evidence below | Pending |
 
 For each batch, add the final commit, PR link, deployment identifier or URL, test results, remaining issues, and the date/person confirming hosted checks.
 
-## Confirmed product direction — 6 December 2026
+## Current customer product direction
 
-These decisions come from Gideon's latest clarification and govern all three prompts. The detailed interaction choices below are implementation recommendations, not claims that the features already exist.
+The general booking direction supersedes the earlier service picker. Batches 1–3 below record the original work and its acceptance evidence.
 
 | Area | Confirmed direction |
 | --- | --- |
-| Services | Support bus-station-to-campus delivery and general doorstep delivery. High-school delivery is outside this build and pilot. |
+| Workflow | Offer one general booking form across supported Ghanaian locations. Preserve the earlier campus and doorstep records, clients and tracking sequences. |
+| Purpose and business party | Ask for personal or business on every new booking. A business sender, recipient or both can be named independently of the booker’s role. |
+| Business details | Customers can explicitly save, reuse, edit and remove businesses they own or represent. Keep booking snapshots and Django permissions independent of these changes. |
 | Audience | A general delivery platform for customers in supported Ghanaian areas, with particular attention to students, small businesses, shops and online/social-media sellers. Do not make university attendance or business ownership a condition of booking. |
-| Who can book | Either the sender or the recipient may create a booking with accurate pickup and delivery details. The signed-in account owns the booking. |
+| Who can book | The sender, the recipient or someone arranging for others may book with accurate pickup and delivery details. The signed-in account owns the booking. |
 | Phone contacts | Allow international account contact numbers. Require a reachable Ghana contact for each physical pickup and delivery; that contact need not be the account holder. |
 | Signup | Require name, email, password and phone. Gender is optional. Collect delivery addresses during booking rather than requiring an address to create an account. |
 | Weight | Accept either a positive weight in kilograms or an explicit “I don't know the weight” choice. Unknown weight is not zero and must not become a guessed measured weight. |
 | Parcel value | Require an estimated total contents value in GHS for new bookings. Label it separately from the delivery charge. Preserve older records with missing values. |
 | Reusable addresses | Let customers choose to save addresses after their first or later bookings and reuse them. Do not silently make a booking address the account's home or default address. |
 
-### Service-aware booking and tracking
+### Dashboard, booking and tracking
 
-Offer a service choice before the address questions. Bus-to-campus needs the actual collection station/pickup location and reachable collection contact, plus campus/hall/drop-off details. Collect operator, parcel reference and expected arrival details when known. A sender's original address is not necessarily the station where Sender+ must collect the parcel.
-
-Doorstep needs actual pickup and delivery locations and their contacts. Campus-only fields and milestones must not appear as required steps for ordinary doorstep deliveries. Support service-appropriate initial statuses and customer labels, with an explicit compatibility approach for existing bus-to-campus records. Customers still cannot advance operational status.
+The dashboard uses the existing Sender+ photograph, the account greeting, real
+active deliveries, recent bookings, history and saved-address/support shortcuts.
+A first-time customer sees how to start. The general form asks for the actual
+collection and delivery contacts and accepts named locations on either side.
+Customers can add transport references, halls and landmarks in optional
+instructions. Staff move new bookings through booking received, awaiting pickup,
+collected and in transit, out for delivery and delivered.
 
 The public website's current source positions Sender+ around students, businesses and everyday senders, with delivery within supported Ghanaian regions. Its student examples include terminal-to-campus collection and bags/foodstuffs; its business examples include shops, WhatsApp/Instagram sellers and repeat orders. Use those examples and a general platform voice without treating marketing wording as verified coverage, prices or delivery guarantees.
 
@@ -77,9 +84,9 @@ Source reviewed: [website homepage](https://github.com/GideonOB/SenderPlus-Websi
 
 ### Recommended unknown-weight flow
 
-When a customer selects unknown weight, show a short guided description:
+For unknown weight, collect the same package details used for known weight.
 
-- **Closest contents:** documents/books, clothes/shoes, foodstuffs, electronics/household items, bags/luggage, or Other with a description. These are descriptive examples, not automatic approval of every item.
+- Ask once for a clear description of the contents, such as textbooks, foodstuffs or clothing.
 - **Approximate packed size:** envelope, small box (shoebox), medium parcel (backpack), large parcel (suitcase), bulky/oversized, or Not sure.
 - **Number of parcels:** a positive whole number; let customers explain mixed sizes.
 - **Helpful extras:** optional photo, dimensions if known, handling notes and whether lifting/loading help may be needed.
@@ -90,9 +97,12 @@ Make clarification needs visible to authorized staff through the existing intern
 
 ### Recommended booking-role and address flow
 
-Ask **“Are you the sender, the recipient, or booking for someone else?”** for each booking. The first two options implement the confirmed policy; the third covers merchants or helpers coordinating for others. This is a booking detail, not a customer/driver/staff authorization role.
-
-Prefill the appropriate contact side from the profile, allow corrections, and keep physical pickup and delivery locations explicit. Selecting sender or recipient neither proves address ownership nor grants another account access to the booking.
+Ask **“What is your role in this delivery?”** Sender and recipient selections can
+suggest available profile contacts. A third-party booker supplies both contacts.
+Preserve manual entries and keep the person physically available for collection
+editable. Ask delivery purpose separately. For a business delivery, identify
+the business side or sides and require each trading name. Save a business
+location to the booker’s profile only on explicit opt-in.
 
 After a successful booking, offer separate unchecked choices to save the pickup address and/or delivery address in **My addresses**. Let the customer edit the saved contact, label it Home, Shop, Work, Campus or another name, and optionally select a default. Addresses can include places or contacts used on someone else's behalf; do not assume the first saved address belongs to the account holder. Repeating a confirmation or retrying a save must not create duplicate address entries.
 
@@ -127,9 +137,7 @@ Customer readiness is the current priority. Implement only the selected batch
 and its necessary shared-backend work. Preserve the current monorepo layout,
 working Supabase sign-in, Django role enforcement and Render PostgreSQL data.
 Keep driver-mobile and operations-web builds on hold.
-Apply the confirmed product direction in this document: bus-to-campus and
-general doorstep services; students, small businesses and everyday customers;
-no high-school delivery in this build. Booking role is separate from app roles.
+Use the current product direction above for customer work. The service picker described in the original prompts below is historical. General bookings serve students, businesses and everyday customers in supported areas.
 
 Inspect the current implementation first. Prefer existing components and API
 contracts. Use additive migrations and preserve customer accounts, deliveries
@@ -471,10 +479,32 @@ dependency updates. Marked checks below refer to local verification.
 - [x] Deployment, rollback/recovery and pending launch configuration are documented.
 - [ ] The customer pilot gate below passes before driver-app development begins.
 
+## General booking verification
+
+Local Chromium exercised the customer app against Django and PostgreSQL 18
+with synthetic accounts. The walkthrough covered an empty and populated
+dashboard, a long greeting, both business contacts, validation focus, a real
+booking, explicit profile save, profile edit, historical confirmation and public
+tracking. Layout checks ranged from 320 to 1440 CSS pixels. The repeatable
+Playwright suite uses mocked Supabase Auth and API responses to exercise
+failure, replay and account-switch cases. The API suite uses real database
+transactions and mocked external storage and email.
+
+All 81 Django tests passed on PostgreSQL 18, including the four concurrency
+checks skipped by SQLite. All 54 customer unit tests and 25 mocked Chromium
+tests passed. Lint, both authentication-mode builds and the Django migration
+drift check passed. [Review screenshots](review/general-booking/)
+
+The upgrade rehearsal preserved all 45 existing column values on the sample
+booking, including its owner, code, private photo reference, historical
+filename and current legacy status. Its original request replayed successfully.
+Hosted services and physical devices still need the checks below.
+
 ## Final customer pilot gate
 
 - [ ] A customer can sign up, confirm email, sign in, recover a password and manage their profile.
-- [ ] Senders and recipients can each book bus-to-campus and doorstep delivery, submit once, recover from a timeout, and reopen the result.
+- [ ] Senders, recipients and third-party bookers can each arrange a general delivery, submit once, recover from a timeout and reopen the receipt. Earlier campus and doorstep receipts and tracking links still work.
+- [ ] Personal and business bookings show the appropriate parties. Saving a represented business is explicit, and its historical booking details survive profile edits and removal.
 - [ ] Unknown weight is supported with useful pickup information; estimated value is required on new bookings, and staff can handle clarification.
 - [ ] Addresses can be saved by explicit choice after booking and reused without changing prior deliveries.
 - [ ] Photos, saved addresses, delivery lists and support requests remain private to authorized accounts.

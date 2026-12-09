@@ -25,7 +25,7 @@ Routes have no trailing slash. Keep using the configured authentication scheme:
 | `POST /submit-package` | Authenticated for service-aware requests; legacy guest and authenticated requests still supported | Booking receipt and tracking code. |
 | `GET /submit-package` with `Idempotency-Key` | Authenticated booking account | Receipt for a previously committed request by that account, otherwise 404. |
 | `GET /track/{tracking_id}` | Public | Exactly `tracking_id`, `status`, `status_display`, `created_at` and `updated_at`. This response is the same for signed-in callers. Unknown codes return 404. |
-| `GET /deliveries?page=1` | Authenticated booking account | `count`, `next`, `previous` and `results`. Each page contains up to 20 deliveries, ordered by descending creation time and then descending primary key. Results contain `tracking_id`, `package_name`, `status`, `status_display`, `created_at` and `updated_at`. |
+| `GET /deliveries?page=1` | Authenticated booking account | `count`, `next`, `previous` and `results`. Each page contains up to 20 deliveries, ordered by descending creation time and then descending primary key. Results include the tracking code, parcel name, workflow, purpose, pickup and delivery towns, current status and timestamps. |
 | `GET /deliveries/{tracking_id}` | Authenticated booking account | Private delivery detail with the tracking and status fields, booked parcel information, sender and recipient contact/address fields and the existing photo fields. |
 
 Private detail includes the summary fields plus `package_type`, `weight`,
@@ -45,7 +45,93 @@ a link to the full delivery details. Guests and other accounts still see only
 public tracking information. Photo failures can be retried without interrupting
 tracking; switching deliveries or accounts clears the previous private result.
 
+## General customer bookings
+
+The signed-in web form creates **general** deliveries. A named shop, hostel,
+office, home or station is a valid pickup or delivery location. Customers enter
+one address or location name on each side. An account may arrange a booking for
+someone else and may use a different person as the collection contact.
+
+Use an authenticated multipart `POST /submit-package` with a UUID
+`Idempotency-Key`. The web app sends `service=general`. A request with `purpose`
+and no `service` also uses this workflow. Combining business fields with a
+legacy service returns a field error. Django assigns ownership and initial status.
+
+| Detail | Contract |
+| --- | --- |
+| Booker | `booking_role` is `sender`, `recipient` or `third_party`. |
+| Purpose | `purpose` is required and is either `personal` or `business`. For `business`, send `business_party` as `sender`, `recipient` or `both`. |
+| Businesses | Send `sender_business_name` and/or `recipient_business_name` for the selected sides. Each selected side requires a nonblank name plus its usual contact person and Ghana phone. Omit business fields on other sides and on personal bookings. |
+| Locations | Each side requires its `sender_` or `recipient_` address, name and phone plus `pickup_area` or `delivery_area`. Region, GhanaPostGPS, email and instructions are optional. The instructions can include a landmark, hall, operator or arrival reference. |
+| Package | `package_name` describes the contents in one field. `package_type` is optional on this workflow. Send `packed_size`, a positive integer `parcel_count` and a required nonnegative total contents `value` in GHS. `weight_known=true` requires a positive total `weight` in kg. `weight_known=false` stores null weight. |
+| Extras | `photo`, `dimensions`, `handling` and `description` are optional. Unknown weight and bulky or uncertain size enter the staff clarification queue. Existing photo validation and private grants apply. |
+
+Staff advance general bookings one step at a time through the existing
+permission-checked action. Each machine value identifies its public stages
+even when a customer opens a shared link while signed out.
+
+| Status | Customer sees | Staff action leading to this stage |
+| --- | --- | --- |
+| `booking_received` | Booking received | Account submits the booking |
+| `general_awaiting_pickup` | Awaiting pickup | Staff accepts it for collection |
+| `in_transit` | Collected and in transit | Staff records collection |
+| `general_out_for_delivery` | Out for delivery | Staff records the final delivery leg |
+| `general_delivered` | Delivered | Staff records handover |
+
+`GET /dashboard` counts all three workflows. Its active and recent rows include
+owned pickup and delivery towns. `GET /deliveries?purpose=business` can be
+combined with `q`, `service`, exact `status` and `page`. Earlier unclassified
+rows appear in unfiltered history. Django admin supports purpose, business
+party, role, service, status and clarification filters, plus trading-name search.
+Owner-only detail returns the purpose, party, business-name snapshots and
+associated profile UUIDs. Public tracking still returns exactly the five fields
+in the API table.
+
+### Saved business details
+
+A customer may maintain multiple businesses they own or represent. Each has a
+server-generated UUID, a required `name`, and optional `address` and `town`.
+Django scopes listing, retrieval, editing, deletion and booking association to
+the authenticated account. These records carry no authorization roles.
+
+| Request | Result |
+| --- | --- |
+| `GET /business-profiles?page=1` | Owned active businesses, 20 per page. |
+| `POST /business-profiles` | Create after an explicit save. A UUID `Idempotency-Key` deduplicates an identical retry. A different request with the same name can create a separate business. |
+| `GET`, `PATCH`, `DELETE /business-profiles/{uuid}` | Read, edit or remove an owned business. A foreign or removed UUID returns 404. Removal erases reusable details and retains the identifier and request receipt. |
+
+For an active business side, select an owned `sender_business_profile` or
+`recipient_business_profile` UUID to associate a saved entry and send the name
+snapshot with the booking. Alternatively, an explicit `save_sender_business=true`
+or `save_recipient_business=true` creates an owned profile from that side’s name,
+address and town. The form starts each save unchecked. A side can select an
+existing profile or create one per submission. The booking, new profiles, photo
+attachment and eligible email intent commit together. Changing or removing a
+saved entry leaves the recorded booking details intact. Saving a booking
+address on the receipt is a separate opt-in and region is optional.
+
+### Earlier clients, drafts and receipts
+
+Business classification is nullable for historical deliveries. Migration
+`packages.0007_general_bookings_and_business_profiles` adds the profile table
+and nullable booking columns without updating historical rows. Campus and
+doorstep clients retain their contracts below. All fields added to the request
+fingerprint participate when supplied. Replaying an older request uses its
+original fingerprint, including the original photo identity. Booking keys and
+receipt lookup are scoped to the owner.
+
+The browser keeps new drafts in an account-specific `v2` storage key. It checks
+the older `v1` key for seven-day drafts as well. A pending legacy submission
+takes priority and checks its receipt first. On a 404 it may replay the exact
+old payload with the old key and original photo. An unsent old draft offers an
+explicit conversion that copies the contacts and package, carries transport and
+campus details into instructions and asks for purpose before review. Conversion
+gets a fresh key. New pending attempts freeze the submitted fields. Completing
+one attempt clears its matching draft.
+
 ## Service-aware bookings
+
+This contract serves earlier campus and doorstep clients.
 
 Send a multipart POST to `/submit-package` with a UUID in the
 `Idempotency-Key` header. The required fields are:
@@ -81,7 +167,7 @@ booking; the UI permits correction and assigns a fresh key. After an uncertain
 response the UI holds edits and checks the existing attempt first. If the receipt
 exists it can be reopened without reselecting the photo.
 
-The browser keeps one draft per account for seven days from the last edit or
+Each browser draft expires seven days after the last edit or
 submission attempt, then removes it when the booking page next opens. Successful
 submission removes the local draft. Logout hides the draft; signing in as the same
 account can reopen it on that device. Browser storage holds contact and parcel
@@ -126,11 +212,11 @@ against a staging copy with new-format data.
 ## Dashboard, search and public refresh
 
 - `GET /dashboard` is private. Counts aggregate all owned records, with
-  `delivered` and `doorstep_delivered` counted as completed. Active and recent
+  `delivered`, `doorstep_delivered` and `general_delivered` counted as completed. Active and recent
   lists each contain up to five records, ordered by creation time and ID newest first.
 - `GET /deliveries` supports optional `q` (up to 100 characters, exact tracking
   code or case-insensitive substring of parcel name/description), `service`,
-  `status`, and `page`. Unknown service/status values return 400. Pages contain
+  `status`, `purpose` and `page`. Unknown filter values return 400. Pages contain
   20 records. Search, totals and ordering all use booking-account scope.
   Responses add `service` to each summary and use an owner/creation index.
 - Public sharing uses `/track?code=<tracking-code>`. The public API continues
@@ -150,7 +236,7 @@ against a staging copy with new-format data.
 `GET /addresses` lists owned addresses, default first and then by label and ID,
 in pages of 20. `GET/PATCH/DELETE /addresses/<id>` are account-scoped. Create
 via `POST /addresses` with `Idempotency-Key: <uuid>` and JSON fields
-`label`, `contact_name`, `phone`, `address`, `town`, `region`, optional
+`label`, `contact_name`, `phone`, `address`, `town`, optional `region`,
 `ghana_post_gps`, `campus`, `hall`, `instructions` and `is_default`.
 The Ghana physical-contact validator is shared with bookings.
 

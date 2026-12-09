@@ -16,7 +16,7 @@ from rest_framework.response import Response
 from accounts.phones import normalize_ghana_phone
 from accounts.serializers import GHANA_REGIONS
 
-from .models import Package, SavedAddress, SupportMessage, SupportRequest
+from .models import BusinessProfile, Package, SavedAddress, SupportMessage, SupportRequest
 from .views import MyDeliveriesPagination, booking_key
 
 
@@ -37,7 +37,7 @@ def owned_booking(user, code):
 
 
 class AddressSerializer(serializers.ModelSerializer):
-    region = serializers.ChoiceField(choices=GHANA_REGIONS)
+    region = serializers.ChoiceField(choices=GHANA_REGIONS, required=False, allow_blank=True)
     booking_code = serializers.CharField(source="booking.tracking_id", read_only=True, default=None)
 
     class Meta:
@@ -70,6 +70,61 @@ class CustomerCollection(generics.GenericAPIView):
     def page(self, queryset, serializer):
         page = self.paginate_queryset(queryset)
         return self.get_paginated_response(serializer(page, many=True).data)
+
+
+class BusinessSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = BusinessProfile
+        fields = ["id", "name", "address", "town"]
+        read_only_fields = ["id"]
+
+
+class BusinessCollection(CustomerCollection):
+    def get(self, request):
+        rows = BusinessProfile.objects.filter(owner=request.user, removed=False).order_by("name", "pk")
+        return self.page(rows, BusinessSerializer)
+
+    @transaction.atomic
+    def post(self, request):
+        key = booking_key(request)
+        owner = lock_owner(request)
+        serializer = BusinessSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        signature = digest(serializer.validated_data)
+        existing = BusinessProfile.objects.filter(owner=owner, request_key=key).first()
+        if existing:
+            if existing.request_digest != signature:
+                return conflicting_request()
+            if existing.removed:
+                return Response({"detail": "This saved business was removed."}, status=410)
+            return Response(BusinessSerializer(existing).data)
+        business = serializer.save(owner=owner, request_key=key, request_digest=signature)
+        return Response(BusinessSerializer(business).data, status=201)
+
+
+class BusinessDetail(CustomerCollection):
+    def business(self, owner, pk):
+        return get_object_or_404(BusinessProfile, owner=owner, pk=pk, removed=False)
+
+    def get(self, request, pk):
+        return Response(BusinessSerializer(self.business(request.user, pk)).data)
+
+    @transaction.atomic
+    def patch(self, request, pk):
+        business = self.business(lock_owner(request), pk)
+        serializer = BusinessSerializer(business, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    @transaction.atomic
+    def delete(self, request, pk):
+        business = self.business(lock_owner(request), pk)
+        # Erase reusable details and retain the stable historical association and replay receipt.
+        business.name = business.address = business.town = ""
+        business.removed = True
+        business.save(update_fields=["name", "address", "town", "removed"])
+        return Response(status=204)
 
 
 class AddressCollection(CustomerCollection):

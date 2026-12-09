@@ -3,91 +3,26 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { apiFetch } from "../api";
 import { useAuth } from "../authContext";
-import { bookingPhotoIdentity, CONTENTS, readBookingDraft, ROLES, SERVICES, SIZES, storeBookingDraft } from "../booking";
-import CustomerLayout, { Pages, RequestError } from "../components/CustomerLayout";
+import {
+  BUSINESS_PARTIES, CONTENTS, PURPOSES, ROLES, SERVICES, SIZES, bookingPhotoIdentity, changeBookingField,
+  convertLegacyDraft, generalPayload, readBookingDraft, removeBookingDraft, storeBookingDraft,
+} from "../booking";
+import CustomerLayout from "../components/CustomerLayout";
+import { BookingReview, Choices, ContactFields } from "../components/BookingSections";
 import { useDeliveryRequest } from "../hooks/useDeliveryRequest";
-import { REGIONS } from "../booking";
-import { formatGhs } from "../deliveryDisplay";
 import { ghanaPhone } from "../phones";
 import { photoPolicy } from "../photoPolicy";
 
-const SERVICE_FIELDS = ["campus", "hall", "transport_operator", "parcel_reference", "expected_arrival"];
+const SECTIONS = [["about", "About this delivery"], ["pickup", "Pickup"], ["delivery", "Delivery"], ["package", "Package"]];
 
-function ContactFields({ side, campus, field, savedAddress }) {
-  const pickup = side === "sender";
-  return (
-    <fieldset className="plush-fieldset">
-      <legend className="plush-legend">{pickup ? "Pickup and collection contact" : "Delivery and recipient contact"}</legend>
-      {savedAddress}
-      <div className="mt-3 grid gap-4 sm:grid-cols-2">
-        {field(`${side}_name`, pickup ? "Pickup contact name" : "Recipient name", { required: true })}
-        {field(`${side}_phone`, pickup ? "Ghana pickup phone" : "Ghana delivery phone", {
-          required: true, type: "tel", placeholder: "0241234567 or +233241234567",
-        })}
-        {field(`${side}_address`, pickup
-          ? (campus ? "Actual collection station or pickup location" : "Actual pickup address")
-          : "Actual delivery address or drop-off location", { required: true })}
-        {field(pickup ? "pickup_area" : "delivery_area", pickup ? "Pickup town or area" : "Delivery town or area", { required: true })}
-        {field(pickup ? "pickup_region" : "delivery_region", pickup ? "Pickup region (optional)" : "Delivery region (optional)", { choices: Object.fromEntries(REGIONS.map(region => [region, region])) })}
-        {field(`${side}_email`, pickup ? "Pickup contact email (optional)" : "Recipient email (optional)", { type: "email" })}
-        {field(pickup ? "pickup_gps" : "delivery_gps", "GhanaPostGPS (optional)")}
-        {field(pickup ? "pickup_instructions" : "delivery_instructions", "Landmark or instructions (optional)", { maxLength: 500 })}
-        {!pickup && campus && <>
-          {field("campus", "Campus", { required: true })}
-          {field("hall", "Hall (if applicable)")}
-        </>}
-      </div>
-    </fieldset>
-  );
-}
-
-function reviewFields(data) {
-  return [
-    ["Service", SERVICES[data.service]],
-    ["Booking role", ROLES[data.booking_role]],
-    ["Pickup location", data.sender_address],
-    ["Pickup town or area", data.pickup_area],
-    ["Pickup region", data.pickup_region],
-    ["Pickup contact", [data.sender_name, data.sender_phone, data.sender_email].filter(Boolean).join(" · ")],
-    ["Pickup GhanaPostGPS", data.pickup_gps],
-    ["Pickup landmark or instructions", data.pickup_instructions],
-    ["Delivery location", data.recipient_address],
-    ["Delivery town or area", data.delivery_area],
-    ["Delivery region", data.delivery_region],
-    ["Delivery contact", [data.recipient_name, data.recipient_phone, data.recipient_email].filter(Boolean).join(" · ")],
-    ["Delivery GhanaPostGPS", data.delivery_gps],
-    ["Delivery landmark or instructions", data.delivery_instructions],
-    ["Campus", data.campus], ["Hall", data.hall],
-    ["Transport operator", data.transport_operator], ["Parcel reference", data.parcel_reference],
-    ["Expected arrival", data.expected_arrival],
-    ["Parcel name", data.package_name], ["Contents", CONTENTS[data.package_type]], ["Packed size", SIZES[data.packed_size]],
-    ["Number of parcels", data.parcel_count],
-    ["Total packed weight", data.weight_known === "true" ? `${data.weight} kg` : "Unknown"],
-    ["Estimated total contents value", formatGhs(data.value)],
-    ["Parcel notes", data.description], ["Dimensions", data.dimensions], ["Handling or loading", data.handling],
-  ];
-}
-
-function SavedAddressPicker({ side, pick }) {
-  const [show, setShow] = useState(false);
-  const [page, setPage] = useState(1);
-  const { result, retry } = useDeliveryRequest(show ? `/addresses?page=${page}` : null);
-  return <div className="mt-2 space-y-2">
-    <button type="button" className="plush-nav-link" aria-expanded={show} onClick={() => setShow(!show)}>Choose saved {side} address</button>
-    {show && <>
-      {!result && <p role="status">Loading saved addresses…</p>}
-      {result && !result.data?.results && <RequestError retry={retry}>Could not load saved addresses. You can enter details manually.</RequestError>}
-      {result?.data?.results.length === 0 && <p>No saved addresses. <Link className="underline" to="/addresses">My addresses</Link></p>}
-      {result?.data?.results.length > 0 && <ul className="space-y-2">
-        {result.data.results.map(address => <li key={address.id}>
-          <button type="button" className="plush-nav-link break-words text-left" onClick={() => { pick(address); setShow(false); }}>
-            {address.label}{address.is_default ? " · Default" : ""} · {address.address}
-          </button>
-        </li>)}
-      </ul>}
-      <Pages data={result?.data} page={page} change={setPage} />
-    </>}
-  </div>;
+function focusField(form, name) {
+  const element = form?.elements.namedItem(name);
+  const control = element?.focus ? element : element?.[0];
+  if (!control) return false;
+  const details = control.closest("details");
+  if (details) details.open = true;
+  control.focus();
+  return true;
 }
 
 function BookingForm({ account, profile, token, expectedUserId }) {
@@ -101,7 +36,7 @@ function BookingForm({ account, profile, token, expectedUserId }) {
       return { storageFailed: true };
     }
   });
-  const [draft, setDraft] = useState(() => loaded.draft || { data: {}, hadPhoto: false, pending: null });
+  const [draft, setDraft] = useState(() => loaded.draft || { version: 2, data: { parcel_count: "1" }, pending: null });
   const [saved, setSaved] = useState(loaded.draft ? "restored" : loaded.storageFailed ? "unavailable" : "");
   const [photo, setPhoto] = useState(null);
   const [preview, setPreview] = useState("");
@@ -111,24 +46,31 @@ function BookingForm({ account, profile, token, expectedUserId }) {
   const [error, setError] = useState("");
   const [errors, setErrors] = useState({});
   const locked = useRef(false);
-  const title = useRef(null);
   const active = useRef(false);
+  const title = useRef(null);
+  const form = useRef(null);
+  const focusAfterChange = useRef(null);
+  const { data, pending } = draft;
+  const legacy = draft.version !== 2;
   useEffect(() => {
     active.current = true;
     return () => { active.current = false; };
   }, []);
-  const { data, pending } = draft;
-  const campus = data.service === "bus_to_campus";
-
+  useEffect(() => {
+    if (!focusAfterChange.current) return;
+    if (!focusField(form.current, focusAfterChange.current)) title.current?.focus();
+    focusAfterChange.current = null;
+  }, [reviewing, pending, errors, legacy]);
   useEffect(() => () => {
     if (preview) URL.revokeObjectURL(preview);
   }, [preview]);
 
-  function save(next) {
+  function save(next, convertedFrom) {
     next = { ...next, key: next.key || crypto.randomUUID() };
     setDraft(next);
     try {
       storeBookingDraft(localStorage, account, next);
+      if (convertedFrom) removeBookingDraft(localStorage, account, convertedFrom);
       setSaved("saved");
     } catch {
       setSaved("unavailable");
@@ -136,78 +78,90 @@ function BookingForm({ account, profile, token, expectedUserId }) {
   }
 
   function update(name, value) {
-    const next = { ...data, [name]: value };
-    if (name === "service" && value !== "bus_to_campus") {
-      for (const field of SERVICE_FIELDS) delete next[field];
-    }
-    if (name === "booking_role" && ["sender", "recipient"].includes(value)) {
-      next[`${value}_name`] ||= [profile.first_name, profile.last_name].filter(Boolean).join(" ");
-      next[`${value}_email`] ||= profile.email || "";
-      next[`${value}_phone`] ||= ghanaPhone(profile.phone_number || "") || "";
-    }
-    if (name === "weight_known" && value === "false") delete next.weight;
-    save({ ...draft, data: next });
-    setErrors((previous) => ({ ...previous, [name]: null }));
+    save(changeBookingField(draft, name, value, profile));
+    setErrors(previous => {
+      if (["purpose", "business_party", "weight_known"].includes(name)) return {};
+      const next = { ...previous, [name]: null };
+      if (name.endsWith("_business_name")) delete next[name.replace(/_name$/, "_profile")];
+      return next;
+    });
+    setError("");
   }
 
   function applyAddress(side, address) {
-    const prefix = side === "pickup" ? "sender" : "recipient";
+    const place = side === "sender" ? "pickup" : "delivery";
     const next = {
-      ...data, [`${prefix}_name`]: address.contact_name, [`${prefix}_phone`]: address.phone,
-      [`${prefix}_address`]: address.address, [`${prefix}_email`]: "",
-      [`${side}_area`]: address.town, [`${side}_region`]: address.region,
-      [`${side}_gps`]: address.ghana_post_gps, [`${side}_instructions`]: address.instructions,
+      ...data, [side + "_name"]: address.contact_name, [side + "_phone"]: address.phone,
+      [side + "_address"]: address.address, [side + "_email"]: "",
+      [place + "_area"]: address.town, [place + "_region"]: address.region, [place + "_gps"]: address.ghana_post_gps,
+      [place + "_instructions"]: [address.instructions, address.campus, address.hall].filter(Boolean).join(" · "),
     };
-    if (side === "delivery" && campus) {
-      next.campus = address.campus;
-      next.hall = address.hall;
-    }
+    const contactSources = { ...draft.contactSources };
+    for (const key of ["name", "phone", "email"]) contactSources[`${side}_${key}`] = "entered";
+    save({ ...draft, data: next, contactSources });
+    setErrors({});
+  }
+
+  function applyBusiness(side, business) {
+    const area = side === "sender" ? "pickup_area" : "delivery_area";
+    const next = { ...data, [`${side}_business_name`]: business.name, [`${side}_business_profile`]: business.id };
+    next[`${side}_address`] ||= business.address;
+    next[area] ||= business.town;
+    delete next[`save_${side}_business`];
     save({ ...draft, data: next });
     setErrors({});
   }
 
-  function selectPhoto(next) {
-    const failure = photos.error(next);
-    setErrors((previous) => ({ ...previous, photo: failure || null }));
-    if (failure) {
-      setPhoto(null);
-      setPreview("");
-      return;
-    }
-    setPhoto(next);
-    setPreview(next ? URL.createObjectURL(next) : "");
+  function selectPhoto(file) {
+    const failure = photos.error(file);
+    setErrors(previous => ({ ...previous, photo: failure || null }));
+    setPhoto(failure ? null : file);
+    setPreview(file && !failure ? URL.createObjectURL(file) : "");
     setPreviewFailed(false);
-    if (!pending) save({ ...draft, hadPhoto: Boolean(next) });
+    if (!pending) save({ ...draft, hadPhoto: Boolean(file) });
   }
 
   function review(event) {
     event.preventDefault();
-    const phoneErrors = {};
+    const issues = {};
+    for (const control of event.currentTarget.elements) {
+      if (!control.name || !control.willValidate || issues[control.name]) continue;
+      if (control.validity.valueMissing || (control.required && !control.value.trim())) {
+        if (control.name.endsWith("_business_name")) issues[control.name] = "Enter the business or trading name.";
+        else if (control.name.endsWith("_address")) issues[control.name] = "Enter an address or location name.";
+        else issues[control.name] = control.type === "radio" || control.tagName === "SELECT" ? "Choose an option." : "This field is required.";
+      } else if (!control.validity.valid) {
+        issues[control.name] = control.validationMessage;
+      } else if (control.maxLength > 0 && control.value.length > control.maxLength) {
+        issues[control.name] = `Use ${control.maxLength} characters or fewer.`;
+      }
+    }
     const normalized = { ...data };
     for (const name of ["sender_phone", "recipient_phone"]) {
       normalized[name] = ghanaPhone(data[name] || "");
-      if (!normalized[name]) phoneErrors[name] = "Enter a Ghana contact number using 0 or +233.";
+      if (!normalized[name]) issues[name] = "Enter a Ghana contact number using 0 or +233.";
     }
-    if (errors.photo) phoneErrors.photo = errors.photo;
-    else if (draft.hadPhoto && !photo) phoneErrors.photo = "Reselect the photo or remove it before reviewing.";
-    if (Object.keys(phoneErrors).length) {
-      setErrors(phoneErrors);
-      event.currentTarget.elements[Object.keys(phoneErrors)[0]]?.focus();
+    if (errors.photo) issues.photo = errors.photo;
+    else if (draft.hadPhoto && !photo) issues.photo = "Reselect the photo or remove it before reviewing.";
+    if (Object.keys(issues).length) {
+      setErrors(issues);
+      setError("Check the highlighted details before reviewing your booking.");
+      focusField(event.currentTarget, Object.keys(issues)[0]);
       return;
     }
     save({ ...draft, data: normalized });
     setErrors({});
     setError("");
+    focusAfterChange.current = "title";
     setReviewing(true);
-    title.current?.focus();
   }
 
   function openReceipt(trackingId) {
     if (!/^[a-z0-9_-]{1,32}$/i.test(trackingId || "")) {
-      throw new Error("The receipt was missing. Check your booking using the same request.");
+      throw new Error("We couldn’t open the receipt. Check this booking again.");
     }
     try {
-      storeBookingDraft(localStorage, account, null);
+      removeBookingDraft(localStorage, account, draft);
     } catch {
       // The original key is still safe to replay if local storage is inaccessible.
     }
@@ -235,7 +189,7 @@ function BookingForm({ account, profile, token, expectedUserId }) {
         }
         if (receipt.status !== 404) {
           if ([401, 403].includes(receipt.status)) throw new Error("Sign in again to check this booking. Your draft is kept.");
-          throw new Error("Could not check for a booking yet. Try again using this request.");
+          throw new Error("Could not check the booking yet. Try again.");
         }
       }
 
@@ -244,11 +198,11 @@ function BookingForm({ account, profile, token, expectedUserId }) {
         throw new Error("Reselect the original photo to retry this request. You can also check My deliveries.");
       }
       if (!attempt) {
-        attempt = { key: draft.key || crypto.randomUUID(), photo: identity };
+        attempt = { key: draft.key || crypto.randomUUID(), photo: identity, payload: generalPayload(data) };
         save({ ...draft, pending: attempt });
       }
       const body = new FormData();
-      for (const [name, value] of Object.entries(data)) {
+      for (const [name, value] of Object.entries(attempt.payload || data)) {
         if (value !== "") body.append(name, value);
       }
       if (photo) body.append("photo", photo);
@@ -259,16 +213,18 @@ function BookingForm({ account, profile, token, expectedUserId }) {
       } else if (response.status === 413 || (response.status === 400 && Object.keys(result).length)
           || (response.status === 503 && result.code === "photo_storage_unavailable")) {
         save({ ...draft, key: response.status === 503 ? attempt.key : null, pending: null });
-        setErrors(response.status === 413 ? { photo: result.detail || "Choose a smaller photo." } : result);
+        const issues = response.status === 413 ? { photo: result.detail || "Choose a smaller photo." } : result;
+        setErrors(response.status === 503 ? {} : issues);
         setReviewing(false);
         setError(response.status === 503
           ? "The photo could not be stored and the booking was not submitted. Retry with your current photo, replace it, or remove it."
           : "Check the highlighted booking details and review again.");
-        title.current?.focus();
+        const field = Object.keys(issues).find(key => !["detail", "code"].includes(key));
+        focusAfterChange.current = field?.replace(/_business_profile$/, "_business_name") || "title";
       } else if ([401, 403].includes(response.status)) {
         throw new Error("Sign in again to retry. Your draft is kept.");
       } else if (response.status === 409) {
-        throw new Error("This request key is already in use. Check for the existing booking.");
+        throw new Error("These details differ from the original submission. Look in My deliveries for the receipt.");
       } else {
         throw new Error("Booking is unconfirmed. Check or retry this request when the connection is available.");
       }
@@ -282,7 +238,7 @@ function BookingForm({ account, profile, token, expectedUserId }) {
   }
 
   function field(name, label, options = {}) {
-    const { choices, ...props } = options;
+    const { choices, multiline, ...props } = options;
     const attributes = {
       id: name, name, value: data[name] ?? "", className: "auth-input",
       onChange: (event) => update(name, event.target.value),
@@ -297,8 +253,8 @@ function BookingForm({ account, profile, token, expectedUserId }) {
             <option value="">Choose…</option>
             {Object.entries(choices).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
           </select>
-        ) : <input maxLength={255} {...attributes} />}
-        {errors[name] && <p id={`${name}-error`} className="text-sm text-rose-700">{String(errors[name])}</p>}
+        ) : multiline ? <textarea rows={2} {...attributes} /> : <input maxLength={255} {...attributes} />}
+        {errors[name] && <p id={`${name}-error`} className="field-error">{String(errors[name])}</p>}
       </div>
     );
   }
@@ -306,89 +262,103 @@ function BookingForm({ account, profile, token, expectedUserId }) {
   const photoInput = (
     <div className="space-y-2">
       <label htmlFor="photo" className="plush-label">{photo ? "Replace parcel photo" : "Parcel photo (optional)"}</label>
-      <input key={photo?.name || "empty"} id="photo" name="photo" className="auth-input" type="file" accept={photos.accept} disabled={busy}
+      <input key={photo?.name || "empty"} id="photo" name="photo" className="auth-input" type="file" accept={photos.accept} disabled={busy} aria-invalid={Boolean(errors.photo)}
         aria-describedby={errors.photo ? "photo-help photo-error" : "photo-help"}
         onChange={(event) => { if (event.target.files[0]) selectPhoto(event.target.files[0]); }} />
       <p id="photo-help" className="text-sm">{photos.description}</p>
-      {errors.photo && <p id="photo-error" role="alert" className="text-sm text-rose-700">{String(errors.photo)}</p>}
+      {errors.photo && <p id="photo-error" role="alert" className="field-error">{String(errors.photo)}</p>}
       {!photo && draft.hadPhoto && <p role="status">Reselect your photo. Photos are kept only while this page is open.</p>}
       {!pending && (draft.hadPhoto || errors.photo) && <button type="button" className="plush-nav-link" onClick={() => selectPhoto(null)}>Remove photo</button>}
     </div>
   );
 
-  return (
-    <CustomerLayout>
-          <h1 ref={title} tabIndex={-1} className="text-3xl font-bold">
-            {pending ? "Booking awaiting confirmation" : reviewing ? "Review your booking" : "Book a delivery"}
-          </h1>
-          {saved && <p role="status" className="text-sm text-slate-600">
-            {saved === "restored" ? "Draft restored from this browser." : saved === "unavailable"
-              ? "This browser could not save the draft. Keep this page open until you have a receipt."
-              : "Draft saved on this device."}
-          </p>}
-          {error && <p role="alert" className="text-rose-700">{error}</p>}
-          {reviewing ? (
-            <>
-              {pending && <p>Check or retry this request before starting another booking. You can also <Link className="underline" to="/deliveries">look in My deliveries</Link> or <Link className="underline" to="/login?next=%2Fsubmit">sign in again</Link>.</p>}
-              <dl className="grid gap-3 sm:grid-cols-2">
-                {reviewFields(data).filter(([, value]) => value).map(([label, value]) => (
-                  <div key={label} className="min-w-0 break-words"><dt className="plush-label">{label}</dt><dd>{value}</dd></div>
-                ))}
-              </dl>
-              <p className="text-sm text-slate-600">Contents value is separate from the delivery charge.</p>
-              {pending?.photo && !photo && photoInput}
-              {photo && <p className="break-words text-sm">{photo.name}</p>}
-              <div className="flex flex-wrap gap-3">
-                {!pending && <button type="button" className="plush-nav-link" disabled={busy} onClick={() => { setReviewing(false); title.current?.focus(); }}>Edit details</button>}
-                <button type="button" className="auth-button" disabled={busy} onClick={submit}>
-                  {busy ? (photo ? "Processing photo and checking booking…" : "Checking booking…") : pending ? "Check or retry booking" : "Confirm and submit"}
-                </button>
-              </div>
-            </>
-          ) : (
-            <form onSubmit={review} className="space-y-5">
-              {field("service", "Delivery service", { required: true, choices: SERVICES })}
-              {data.service && <>
-                {field("booking_role", "Are you the sender, the recipient, or booking for someone else?", { required: true, choices: ROLES })}
-                <p className="text-sm text-slate-600">Provide contacts you can reach in Ghana at both locations. Coverage depends on the pickup and delivery areas.</p>
-                <ContactFields side="sender" campus={campus} field={field} savedAddress={<SavedAddressPicker side="pickup" pick={address => applyAddress("pickup", address)} />} />
-                {campus && <fieldset className="plush-fieldset">
-                  <legend className="plush-legend">Transport details (if known)</legend>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    {field("transport_operator", "Transport operator")}
-                    {field("parcel_reference", "Parcel reference")}
-                    {field("expected_arrival", "Expected arrival (date and time)")}
-                  </div>
-                </fieldset>}
-                <ContactFields side="recipient" campus={campus} field={field} savedAddress={<SavedAddressPicker side="delivery" pick={address => applyAddress("delivery", address)} />} />
-                <fieldset className="plush-fieldset">
-                  <legend className="plush-legend">Parcel details</legend>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    {field("package_name", "Parcel name", { required: true })}
-                    {field("package_type", "Contents", { required: true, choices: CONTENTS })}
-                    {field("packed_size", "Approximate packed size", { required: true, choices: SIZES })}
-                    {field("parcel_count", "Number of parcels", { required: true, type: "number", min: 1, step: 1, max: 2147483647 })}
-                    {field("weight_known", "Do you know the total packed weight?", { required: true, choices: { true: "I know the weight", false: "I don’t know the weight" } })}
-                    {data.weight_known === "true" && field("weight", "Total packed weight (kg)", { required: true, type: "number", min: "0.01", max: "99999999.99", step: "0.01" })}
-                    {field("value", "Estimated total contents value (GHS)", { required: true, type: "number", min: 0, max: "9999999999.99", step: "0.01" })}
-                    <p className="text-sm text-slate-600">This value is separate from the delivery charge. Enter 0 only if the contents have no estimated value.</p>
-                    {field("description", data.package_type === "other" ? "Describe the contents" : "Mixed sizes or unusual items (optional)", { required: data.package_type === "other", maxLength: 2000 })}
-                    {field("dimensions", "Approximate dimensions (optional)")}
-                    {field("handling", "Handling or loading help (optional)", { maxLength: 500 })}
-                  </div>
-                </fieldset>
-                {photoInput}
-                {errors.detail && <p role="alert" className="text-rose-700">{String(errors.detail)}</p>}
-                <button type="submit" className="auth-button">Review booking</button>
-              </>}
-            </form>
-          )}
-          {preview && !previewFailed && (
-            <img src={preview} alt="Selected parcel photo preview" className="max-h-56 max-w-full rounded-lg object-contain" onError={() => setPreviewFailed(true)} />
-          )}
-          {previewFailed && <p role="status">Preview unavailable. Choose another image if needed.</p>}
-    </CustomerLayout>
-  );
+  const imagePreview = <>
+    {preview && !previewFailed && <figure className="photo-preview">
+      <img src={preview} alt="Selected parcel photo preview" onError={() => setPreviewFailed(true)} />
+      <figcaption>{photo?.name}</figcaption>
+    </figure>}
+    {previewFailed && <p role="status">Preview unavailable. You can choose another image.</p>}
+  </>;
+  const roleHint = data.booking_role === "third_party"
+    ? "Enter the contacts at pickup and delivery. You’ll manage this booking from your account."
+    : data.booking_role && "We’ve suggested your available contact details. You can change who hands over or receives the package.";
+  const visibleData = pending?.payload || (legacy ? data : generalPayload(data));
+  const heading = pending ? "Booking awaiting confirmation" : reviewing ? "Review your booking" : "Arrange a delivery";
+
+  return <CustomerLayout workspace>
+    <div className="booking-heading">
+      <Link className="back-link" to="/home">← Dashboard</Link>
+      <h1 ref={title} tabIndex={-1}>{heading}</h1>
+      {!reviewing && !legacy && <p>Coverage depends on the pickup and delivery areas. Fields are required unless marked optional.</p>}
+      {reviewing && !pending && <p>Check the details below before you confirm.</p>}
+      {saved && <p role="status" className="draft-note">{saved === "restored" ? "Draft restored from this browser."
+        : saved === "unavailable" ? "This browser couldn’t save your draft. Keep this page open until you have a receipt." : "Draft saved on this device."}</p>}
+    </div>
+    {error && <p role="alert" className="form-alert">{error}</p>}
+    {legacy && !pending ? <section className="workspace-panel booking-section">
+      <h2>Your earlier booking draft</h2>
+      <p>This draft used {SERVICES[data.service] || "the previous booking form"}. You can bring its contacts, locations and package details into the new form, then choose a delivery purpose and review them.</p>
+      <button type="button" className="primary-action" onClick={() => {
+        focusAfterChange.current = "title"; setError(""); setErrors({}); setReviewing(false); save(convertLegacyDraft(draft), draft);
+      }}>Use these details in the new form</button>
+    </section> : reviewing ? <>
+      {pending && <div className="workspace-panel recovery-note">
+        {legacy && <p>This booking used the earlier form. We’ll check the original submission with its original details.</p>}
+        <p>Check this booking before starting another. You can also <Link className="text-link" to="/deliveries">look in My deliveries</Link> or <Link className="text-link" to="/login?next=%2Fsubmit">sign in again</Link>.</p>
+      </div>}
+      <BookingReview data={visibleData}>{imagePreview}{pending?.photo && photoInput}</BookingReview>
+      <div className="booking-actions">
+        {!pending && <button type="button" className="secondary-action" disabled={busy} onClick={() => {
+          focusAfterChange.current = "title"; setReviewing(false);
+        }}>Edit details</button>}
+        <button type="button" className="primary-action" disabled={busy} onClick={submit}>
+          {busy ? "Checking booking…" : pending ? "Check or retry booking" : "Confirm and submit"}
+        </button>
+      </div>
+    </> : <div className="booking-columns">
+      <nav className="booking-index" aria-label="Booking sections">
+        {SECTIONS.map(([key, label]) => <a href={`#${key}`} key={key}>{label}</a>)}
+      </nav>
+      <form ref={form} noValidate onSubmit={review} className="booking-form">
+        <section className="workspace-panel booking-section" id="about" aria-labelledby="about-title">
+          <h2 id="about-title">About this delivery</h2>
+          <Choices name="booking_role" question="What is your role in this delivery?" choices={ROLES} value={data.booking_role}
+            update={update} error={errors.booking_role} hint={roleHint} />
+          <Choices name="purpose" question="Is this a personal or business delivery?" choices={PURPOSES} value={data.purpose}
+            update={update} error={errors.purpose} hint={<><strong>Business delivery</strong><span> · For orders, stock, supplies or other business purposes.</span></>} />
+          {data.purpose === "business" && <Choices name="business_party" question="Which party is the business?" choices={BUSINESS_PARTIES}
+            value={data.business_party} update={update} error={errors.business_party} />}
+        </section>
+        {["sender", "recipient"].map(side => <ContactFields key={side} side={side} data={data} field={field} errors={errors}
+          change={update} applyAddress={applyAddress} applyBusiness={applyBusiness} />)}
+        <section className="workspace-panel booking-section" id="package" aria-labelledby="package-title">
+          <h2 id="package-title">Package</h2>
+          {field("package_name", "What’s in the package?", { required: true, placeholder: "e.g. Three textbooks and a notebook" })}
+          <div className="field-grid">
+            {field("parcel_count", "Number of parcels", { type: "number", required: true, min: 1, max: 2147483647, step: 1 })}
+            {field("packed_size", "Approximate packed size", { choices: SIZES, required: true })}
+            {field("weight_known", "Do you know the total packed weight?", { choices: { true: "I know the weight", false: "I don’t know the weight" }, required: true })}
+            {data.weight_known === "true" && field("weight", "Total packed weight (kg)", { required: true, type: "number", min: "0.01", max: "99999999.99", step: "0.01" })}
+          </div>
+          {data.weight_known === "false" && <p className="field-note">A shoebox is small, a backpack is medium and a suitcase is large. We may contact you to clarify the size or weight.</p>}
+          {field("value", "Estimated total contents value (GHS)", { type: "number", min: 0, max: "9999999999.99", step: "0.01", required: true, "aria-description": "This is separate from the delivery charge." })}
+          <p className="field-note">This is separate from the delivery charge. Enter 0 only if the contents have no estimated value.</p>
+          <details className="optional-details" open={Boolean(draft.hadPhoto || data.dimensions || data.handling || data.description)}>
+            <summary>Photo, dimensions and handling <small>Optional</small></summary>
+            <div className="field-grid">
+              {field("dimensions", "Approximate dimensions", { placeholder: "Length × width × height, in cm" })}
+              {field("handling", "Handling or loading instructions", { maxLength: 500, multiline: true })}
+              {data.package_type != null && field("package_type", "Contents category", { choices: CONTENTS })}
+              {data.description != null && field("description", "Parcel notes", { maxLength: 2000, multiline: true })}
+            </div>
+            {photoInput}{imagePreview}
+          </details>
+        </section>
+        {errors.detail && <p role="alert" className="form-alert">{String(errors.detail)}</p>}
+        <div className="booking-actions"><button className="primary-action" type="submit">Review booking <span aria-hidden="true">→</span></button></div>
+      </form>
+    </div>}
+  </CustomerLayout>;
 }
 
 export default function SubmitPage() {

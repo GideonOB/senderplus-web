@@ -1,7 +1,7 @@
 from django.urls import path
 
 from .customer_views import (
-    AddressCollection, AddressDetail, PublicSupportView, SupportCollection,
+    AddressCollection, AddressDetail, BusinessCollection, BusinessDetail, PublicSupportView, SupportCollection,
     SupportMessagesView, SupportTicketView,
 )
 from .media_views import MediaPolicyView, ParcelPhotoView
@@ -18,6 +18,8 @@ urlpatterns = [
     path("media-policy", MediaPolicyView.as_view()),
     path("deliveries/<str:tracking_id>/photo", ParcelPhotoView.as_view(), name="parcel-photo"),
     path("dashboard", CustomerDashboardView.as_view()),
+    path("business-profiles", BusinessCollection.as_view()),
+    path("business-profiles/<uuid:pk>", BusinessDetail.as_view()),
     path("addresses", AddressCollection.as_view()),
     path("addresses/<int:pk>", AddressDetail.as_view()),
     path("help", PublicSupportView.as_view()),

@@ -16,11 +16,17 @@ and tracking. Hosted verification of the new photo display remains to be recorde
 Prompt 3 replaces runtime Cloudinary storage. Hosted cutover remains pending.
 The baseline section below describes the historical pre-milestone-1 state.
 
-## Customer scope clarification — 6 December 2026
+## Current customer scope
 
-The customer build must support **bus-station-to-campus and general doorstep delivery**. Sender+ serves students, small businesses and everyday customers in supported Ghanaian areas. High-school delivery is deferred and is not a prerequisite for this customer pilot or launch.
+Customers arrange one general delivery across supported Ghanaian locations.
+Students, businesses, online sellers and everyday customers describe the
+package and actual pickup and delivery contacts. The earlier campus and
+doorstep workflows continue to support historical bookings and cached clients.
 
-Both sender and recipient may book with correct physical pickup/drop-off details. An optional booking-for-someone-else choice supports third-party coordination. The authenticated account owns the booking regardless of this choice; it does not change Django authorization roles.
+Ask separately who is booking, the personal or business purpose, and which
+party is a business. An optional account-owned business profile can be reused
+by explicit choice. Booking snapshots retain the recorded trading names.
+Django owns delivery permissions and staff status transitions.
 
 Signup requires name, email, password and phone, with gender optional and addresses collected at booking. International account contacts are allowed; physical pickup and delivery each need a reachable Ghana contact.
 
@@ -28,7 +34,7 @@ Weight may be unknown. Collect item examples, approximate packed size and parcel
 
 Customers can explicitly save pickup and/or delivery addresses after a booking into their private address book, label them and choose defaults. Do not automatically overwrite a profile/home address. Existing bookings keep address/contact snapshots.
 
-The [customer completion plan](customer-app-completion-plan.md#confirmed-product-direction--6-december-2026) contains the detailed decisions and implementation guidance. Batch 1 includes the necessary service-aware booking/status foundation; Batch 2 adds address saving and reuse. The broader driver/custody milestones below remain deferred until customer readiness.
+The [customer completion plan](customer-app-completion-plan.md#current-customer-product-direction) contains the detailed decisions and implementation guidance. Batch 1 includes the necessary service-aware booking/status foundation; Batch 2 adds address saving and reuse. The broader driver/custody milestones below remain deferred until customer readiness.
 
 ### Prompt 1 implementation
 
@@ -48,10 +54,19 @@ operations clients remain deferred.
 ### Prompt 3 implementation
 
 Private package/profile photo handling and the Django booking email outbox are
-implemented for review. Hosted storage and Gmail verification remain pending,
+merged in PR #55. Hosted storage and Gmail verification remain pending,
 and test processing is manual. Gmail replacement and an automatic, verified
 production processing path are required before public launch. See the
 [customer release checklist](customer-release.md).
+
+### General booking and customer dashboard
+
+The general workflow adds neutral staff stages, private purpose and business
+party fields, business-name snapshots and opt-in saved businesses. The
+dashboard uses the existing brand photograph, real activity and a first-booking
+state. General booking recovery and legacy compatibility are covered locally.
+Pilot approval still requires hosted and physical-device evidence.
+[Release order and acceptance](deployment.md#general-booking-and-dashboard-rollout)
 
 ## Outcome and release boundaries
 

@@ -1,71 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-// Exercise the real browser SDK and React routes without contacting live Auth/API.
-async function mockServices(context) {
-  const user = {
-    id: '11111111-1111-4111-8111-111111111111', aud: 'authenticated', role: 'authenticated',
-    email: 'ama@example.com', email_confirmed_at: '2026-11-19T12:00:00Z',
-    is_anonymous: false, user_metadata: {},
-  };
-  let nextAccount = null;
-  const profile = {
-    first_name: 'Ama', last_name: 'Boateng', email: user.email, gender: 'female',
-    phone_number: '0241234567', street: '1 Main Street', city: 'Accra', region: 'Greater Accra',
-    ghana_post_gps: '', roles: ['customer'], profile_picture: null, email_verified: true,
-  };
-  const observed = { bootstrapCount: 0, refreshCount: 0, switchAccount: (account) => { nextAccount = account; } };
-  const token = () => [
-    Buffer.from(JSON.stringify({ alg: 'ES256', kid: 'test' })).toString('base64url'),
-    Buffer.from(JSON.stringify({ sub: user.id, exp: Math.floor(Date.now() / 1000) + 3600,
-      iat: Math.floor(Date.now() / 1000), role: 'authenticated', aud: 'authenticated', is_anonymous: false })).toString('base64url'),
-    'mock-signature',
-  ].join('.');
-  const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
-  await context.route('https://senderplus-test.supabase.co/**', async route => {
-    const request = route.request();
-    const url = new URL(request.url());
-    if (request.method() === 'OPTIONS') return route.fulfill({ status: 200, headers });
-    let body = {};
-    if (url.pathname.endsWith('/signup')) {
-      observed.signup = request.postDataJSON(); body = { user };
-    } else if (url.pathname.endsWith('/token')) {
-      if (url.searchParams.get('grant_type') === 'password' && nextAccount) Object.assign(user, nextAccount);
-      if (url.searchParams.get('grant_type') === 'refresh_token') observed.refreshCount++;
-      if (url.searchParams.get('grant_type') === 'pkce') {
-        const exchange = request.postDataJSON();
-        observed.recoveryExchanges = (observed.recoveryExchanges || 0) + 1;
-        if (!exchange.code_verifier || exchange.auth_code !== 'recovery-code' || observed.recoveryExchanges > 1) {
-          return route.fulfill({ status: 400, headers, json: { code: 'flow_state_not_found', msg: 'Expired or used' } });
-        }
-      }
-      body = { access_token: token(), refresh_token: 'fake-refresh-token', expires_in: 3600, token_type: 'bearer', user };
-    } else if (url.pathname.endsWith('/recover')) {
-      observed.recoveryRequest = { body: request.postDataJSON(), redirect: url.searchParams.get('redirect_to') };
-    } else if (url.pathname.endsWith('/user')) {
-      if (request.method() === 'PUT') observed.password = request.postDataJSON();
-      body = user;
-    } else if (url.pathname.endsWith('/logout')) {
-      return route.fulfill({ status: 204, headers });
-    }
-    await route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify(body) });
-  });
-  await context.route('http://127.0.0.1:8000/**', async route => {
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers });
-    if (new URL(route.request().url()).pathname === '/media-policy') {
-      expect(route.request().headers()).not.toHaveProperty('authorization');
-      return route.fulfill({ headers, json: { max_input_bytes: 10485760, formats: ['JPEG', 'PNG', 'WEBP', 'GIF'] } });
-    }
-    expect(route.request().headers().authorization).toMatch(/^Bearer /);
-    if (new URL(route.request().url()).pathname.startsWith('/deliveries')) {
-      return route.fulfill({ status: 404, headers });
-    }
-    const isBootstrap = route.request().url().endsWith('/auth/session');
-    if (isBootstrap) observed.bootstrapCount++;
-    await route.fulfill({ status: 200, contentType: 'application/json', headers,
-      body: JSON.stringify(isBootstrap ? { profile } : profile) });
-  });
-  return observed;
-}
+const { apiHeaders, apiOrigin, completeSignIn, fillBooking, mockServices, signIn } = require('./customer-fixtures.cjs');
 
 test('signup uses email confirmation and does not copy passwords into metadata', async ({ page, context }) => {
   const observed = await mockServices(context);
@@ -127,7 +62,6 @@ test('login, reload, password update, token refresh and logout protect customer 
   expect(observed.bootstrapCount).toBeLessThan(20);
 });
 
-const apiOrigin = 'http://127.0.0.1:8000';
 const publicTracking = {
   tracking_id: 'own12345',
   status: 'en_route_campus',
@@ -135,18 +69,6 @@ const publicTracking = {
   created_at: '2026-11-19T12:00:00Z',
   updated_at: '2026-11-20T12:00:00Z',
 };
-
-async function completeSignIn(page, next) {
-  await page.locator('#identifier').fill('ama@example.com');
-  await page.locator('#password').fill('TestPassword123!');
-  await page.getByRole('button', { name: 'Log In', exact: true }).click();
-  await expect(page).toHaveURL(next);
-}
-
-async function signIn(page) {
-  await page.goto('/login');
-  await completeSignIn(page, '/home');
-}
 
 async function mockTracking(context, body = publicTracking) {
   await context.route(`${apiOrigin}/track/${publicTracking.tracking_id}`, async route => {
@@ -195,7 +117,6 @@ test('guests can track a package and private delivery pages require sign-in', as
 
 const photoBytes = Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64');
 const photoPath = '/uploads/package_photos/booking.gif';
-const apiHeaders = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
 
 test('booking uploads a photo and tracking displays it only through the private delivery request', async ({ page, context }) => {
   await mockServices(context);
@@ -224,8 +145,8 @@ test('booking uploads a photo and tracking displays it only through the private 
   });
 
   await signIn(page);
-  await page.getByRole('button', { name: 'Book a delivery' }).click();
-  await fillBooking(page, 'bus_to_campus', 'sender');
+  await page.getByRole('link', { name: 'Arrange a delivery' }).click();
+  await fillBooking(page, 'sender');
   const upload = { name: 'booking.gif', mimeType: 'image/gif', buffer: photoBytes };
   await page.getByLabel(/Parcel photo/).setInputFiles(upload);
   await expect(page.getByRole('img', { name: 'Selected parcel photo preview' })).toBeVisible();
@@ -236,7 +157,7 @@ test('booking uploads a photo and tracking displays it only through the private 
   await expect(page.getByRole('heading', { name: 'Review your booking' })).toBeFocused();
   await expect(page.getByText(/GH[₵ȻS].*0\.00/)).toBeVisible();
   await page.getByRole('button', { name: 'Edit details' }).click();
-  await expect(page.getByLabel('Parcel name')).toHaveValue('Books');
+  await expect(page.getByLabel('What’s in the package?')).toHaveValue('Books');
   await page.getByRole('button', { name: 'Review booking' }).click();
   await page.getByRole('button', { name: 'Confirm and submit' }).click();
   await expect(page).toHaveURL(/\/deliveries\/own12345$/);
@@ -449,28 +370,6 @@ test('My deliveries shows owned pages and details with loading, retry, empty and
   await expect(page.getByText(olderDetail.recipient_address)).toHaveCount(0);
 });
 
-async function fillBooking(page, service, role) {
-  await page.getByLabel('Delivery service').selectOption(service);
-  await page.getByLabel(/Are you the sender/).selectOption(role);
-  if (role === 'sender') await expect(page.getByLabel('Pickup contact name')).toHaveValue('Ama Boateng');
-  if (role === 'recipient') await expect(page.getByLabel('Recipient name')).toHaveValue('Ama Boateng');
-  await page.getByLabel('Pickup contact name').fill('Pickup contact');
-  await page.getByLabel('Ghana pickup phone').fill('024 123 4567');
-  await page.getByLabel(service === 'bus_to_campus' ? 'Actual collection station or pickup location' : 'Actual pickup address').fill('Actual collection location');
-  await page.getByLabel('Pickup town or area').fill('Test area');
-  await page.getByLabel('Recipient name').fill('Recipient contact');
-  await page.getByLabel('Ghana delivery phone').fill('+233551234567');
-  await page.getByLabel('Actual delivery address or drop-off location').fill('Actual drop-off location');
-  await page.getByLabel('Delivery town or area').fill('Test area');
-  if (service === 'bus_to_campus') await page.getByLabel('Campus', { exact: true }).fill('Test campus');
-  await page.getByLabel('Parcel name').fill('Books');
-  await page.getByLabel('Contents', { exact: true }).selectOption('documents');
-  await page.getByLabel('Approximate packed size').selectOption('small');
-  await page.getByLabel('Number of parcels').fill('2');
-  await page.getByLabel('Do you know the total packed weight?').selectOption('false');
-  await page.getByLabel('Estimated total contents value (GHS)').fill('0');
-}
-
 test('mobile draft restores and a lost response retries with the same booking key', async ({ page, context }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await mockServices(context);
@@ -498,10 +397,10 @@ test('mobile draft restores and a lost response retries with the same booking ke
   }));
   await signIn(page);
   await page.goto('/submit');
-  await fillBooking(page, 'doorstep', 'recipient');
+  await fillBooking(page, 'recipient');
   await page.reload();
   await expect(page.getByText('Draft restored from this browser.')).toBeVisible();
-  await expect(page.getByLabel('Parcel name')).toHaveValue('Books');
+  await expect(page.getByLabel('What’s in the package?')).toHaveValue('Books');
   expect(await page.locator("html").evaluate(element => element.scrollWidth)).toBe(375);
   await page.getByRole('button', { name: 'Review booking' }).focus();
   await page.keyboard.press('Enter');
@@ -565,8 +464,7 @@ test('a restored booking draft stays with its original account after logout', as
   const observed = await mockServices(context);
   await signIn(page);
   await page.goto('/submit');
-  await page.getByLabel('Delivery service').selectOption('doorstep');
-  await page.getByLabel('Parcel name').fill('Original account parcel');
+  await page.getByLabel('What’s in the package?').fill('Original account parcel');
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Log out' }).click();
   await expect(page).toHaveURL('/login');
@@ -576,9 +474,8 @@ test('a restored booking draft stays with its original account after logout', as
   await page.getByRole('button', { name: 'Log In', exact: true }).click();
   await expect(page).toHaveURL('/home');
   await page.goto('/submit');
-  await expect(page.getByLabel('Delivery service')).toHaveValue('');
-  await page.getByLabel('Delivery service').selectOption('doorstep');
-  await expect(page.getByLabel('Parcel name')).toHaveValue('');
+  await expect(page.getByRole('radio', { name: 'Personal delivery' })).not.toBeChecked();
+  await expect(page.getByLabel('What’s in the package?')).toHaveValue('');
 });
 
 test('legacy account linking verifies the previous password and an email code', async ({ page, context }) => {
@@ -639,9 +536,9 @@ test('dashboard distinguishes loading and server failure from an empty account',
   await expect(page.getByRole('status')).toHaveText('Loading dashboard…');
   initial.resolve();
   await expect(page.getByRole('alert')).toContainText('Could not load your dashboard');
-  await expect(page.getByText('You don’t have any bookings yet.')).toHaveCount(0);
+  await expect(page.getByText('Your first delivery starts here.')).toHaveCount(0);
   await page.getByRole('button', { name: 'Retry' }).click();
-  await expect(page.getByText('You don’t have any bookings yet.')).toBeVisible();
+  await expect(page.getByText('Your first delivery starts here.')).toBeVisible();
 });
 
 test('address saving is explicit and retries independently, and saved contacts can be reused', async ({ page, context }) => {
@@ -694,16 +591,15 @@ test('address saving is explicit and retries independently, and saved contacts c
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeHidden();
   await page.emulateMedia({ media: 'screen' });
   await page.goto('/submit');
-  await page.getByLabel('Delivery service').selectOption('doorstep');
   await page.getByRole('button', { name: 'Choose saved pickup address' }).click();
   await page.getByRole('button', { name: 'Station · Actual station' }).click();
-  await expect(page.getByLabel('Actual pickup address')).toHaveValue('Actual station');
-  await page.getByLabel('Actual pickup address').fill('Edited location');
+  await expect(page.locator('#sender_address')).toHaveValue('Actual station');
+  await page.locator('#sender_address').fill('Edited location');
   expect(saved[0].address).toBe('Actual station');
-  await page.getByLabel('Delivery service').selectOption('bus_to_campus');
   await page.getByRole('button', { name: 'Choose saved delivery address' }).click();
   await page.getByRole('button', { name: 'Campus · Campus hall' }).click();
-  await expect(page.getByLabel('Campus', { exact: true })).toHaveValue('Test campus');
+  await expect(page.locator('#recipient_address')).toHaveValue('Campus hall');
+  await expect(page.locator('#delivery_instructions')).toHaveValue('Test campus · Hall');
   expect(await page.locator('html').evaluate(element => element.scrollWidth)).toBe(375);
 });
 
@@ -805,7 +701,7 @@ test('delivery searches discard stale replies and preserve filters on the way ba
   await mockServices(context);
   const stale = Promise.withResolvers();
   const started = Promise.withResolvers();
-  const item = { ...publicTracking, service: 'doorstep', package_name: 'Ceramic parcel' };
+  const item = { ...publicTracking, service: 'general', purpose: 'business', status: 'general_awaiting_pickup', package_name: 'Ceramic parcel' };
   await context.route(`${apiOrigin}/deliveries**`, async route => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: apiHeaders });
@@ -817,8 +713,8 @@ test('delivery searches discard stale replies and preserve filters on the way ba
       return route.fulfill({ headers: apiHeaders, json: { results: [{ ...item, package_name: 'Stale search' }] } });
     }
     if (url.searchParams.get('q') === 'ceramic') {
-      expect(url.searchParams.get('service')).toBe('doorstep');
-      expect(url.searchParams.get('status')).toBe('awaiting_pickup');
+      expect(url.searchParams.get('purpose')).toBe('business');
+      expect(url.searchParams.get('status')).toBe('general_awaiting_pickup');
       return route.fulfill({ headers: apiHeaders, json: { results: [item] } });
     }
     return route.fulfill({ headers: apiHeaders, json: { results: [] } });
@@ -830,8 +726,8 @@ test('delivery searches discard stale replies and preserve filters on the way ba
   await page.getByRole('button', { name: 'Search deliveries' }).click();
   await started.promise;
   await query.fill('ceramic');
-  await page.getByLabel('Service', { exact: true }).selectOption('doorstep');
-  await page.getByLabel('Status', { exact: true }).selectOption('awaiting_pickup');
+  await page.getByLabel('Delivery purpose', { exact: true }).selectOption('business');
+  await page.getByLabel('Status', { exact: true }).selectOption('general_awaiting_pickup');
   await page.getByRole('button', { name: 'Search deliveries' }).click();
   await expect(page.getByRole('heading', { name: 'Ceramic parcel' })).toBeVisible();
   stale.resolve();
@@ -938,12 +834,12 @@ test('a definitive storage failure keeps the editable booking and prevents dupli
   }));
   await signIn(page);
   await page.goto('/submit');
-  await fillBooking(page, 'doorstep', 'sender');
+  await fillBooking(page, 'sender');
   await page.getByLabel('Parcel photo (optional)').setInputFiles({ name: 'booking.gif', mimeType: 'image/gif', buffer: photoBytes });
   await page.getByRole('button', { name: 'Review booking' }).click();
   await page.getByRole('button', { name: 'Confirm and submit' }).click();
   await expect(page.getByRole('alert')).toContainText('The photo could not be stored');
-  await expect(page.getByLabel('Parcel name')).toHaveValue('Books');
+  await expect(page.getByLabel('What’s in the package?')).toHaveValue('Books');
   await page.getByRole('button', { name: 'Remove photo' }).click();
   await page.getByRole('button', { name: 'Review booking' }).click();
   await page.getByRole('button', { name: 'Confirm and submit' }).click();
