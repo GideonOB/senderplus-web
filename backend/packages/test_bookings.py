@@ -41,9 +41,9 @@ class BookingTests(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(self.owner)
 
-    def test_each_service_and_role_keeps_booking_owner_and_actual_addresses(self):
+    def test_legacy_services_and_roles_keep_booking_owner_and_actual_addresses(self):
         for role in Package.BookingRole.values:
-            for service in Package.Service.values:
+            for service in (Package.Service.CAMPUS, Package.Service.DOORSTEP):
                 campus = {"campus": "Test campus", "hall": "Test hall", "transport_operator": "Test bus"} if service == "bus_to_campus" else {}
                 with self.subTest(role=role, service=service):
                     result = post(self.client, uuid4(), PAYLOAD | campus | {

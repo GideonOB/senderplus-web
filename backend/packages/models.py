@@ -4,7 +4,6 @@ from django.conf import settings
 from django.db import models, transaction
 from django.utils import timezone
 
-# Status lifecycle – same text as your FastAPI version
 STATUS_CHOICES = [
     ("waiting_bus", "Waiting for package to reach bus station"),
     ("en_route_campus", "Package in our van en route to campus"),
@@ -13,6 +12,11 @@ STATUS_CHOICES = [
     ("out_for_delivery", "Out for doorstep delivery"),
     ("doorstep_delivered", "Delivered to recipient"),
     ("delivered", "Package delivered to recipient"),
+    ("booking_received", "Booking received"),
+    ("general_awaiting_pickup", "Awaiting pickup"),
+    ("in_transit", "Collected and in transit"),
+    ("general_out_for_delivery", "Out for delivery"),
+    ("general_delivered", "Delivered"),
 ]
 
 STATUS_ORDER = [
@@ -24,12 +28,44 @@ STATUS_ORDER = [
 
 
 DOORSTEP_STATUS_ORDER = ["awaiting_pickup", "out_for_delivery", "doorstep_delivered"]
+GENERAL_STATUS_ORDER = [
+    "booking_received", "general_awaiting_pickup", "in_transit", "general_out_for_delivery", "general_delivered",
+]
+
+
+class BusinessProfile(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    name = models.CharField(max_length=255)
+    address = models.CharField(max_length=255, blank=True)
+    town = models.CharField(max_length=120, blank=True)
+    removed = models.BooleanField(default=False, editable=False)
+    request_key = models.UUIDField(null=True, editable=False)
+    request_digest = models.CharField(max_length=64, blank=True, editable=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "request_key"], name="unique_business_request"),
+        ]
+
+    def __str__(self):
+        return self.name or "Removed business"
 
 
 class Package(models.Model):
     class Service(models.TextChoices):
         CAMPUS = "bus_to_campus", "Bus station to campus"
         DOORSTEP = "doorstep", "Doorstep delivery"
+        GENERAL = "general", "General delivery"
+
+    class Purpose(models.TextChoices):
+        PERSONAL = "personal", "Personal delivery"
+        BUSINESS = "business", "Business delivery"
+
+    class BusinessParty(models.TextChoices):
+        SENDER = "sender", "Sender"
+        RECIPIENT = "recipient", "Recipient"
+        BOTH = "both", "Both"
 
     class BookingRole(models.TextChoices):
         SENDER = "sender", "Sender"
@@ -38,6 +74,14 @@ class Package(models.Model):
 
     service = models.CharField(max_length=20, choices=Service.choices, default=Service.CAMPUS)
     booking_role = models.CharField(max_length=20, choices=BookingRole.choices, blank=True, default="")
+    purpose = models.CharField(max_length=10, choices=Purpose.choices, null=True, blank=True)
+    business_party = models.CharField(max_length=10, choices=BusinessParty.choices, null=True, blank=True)
+    sender_business_name = models.CharField(max_length=255, null=True, blank=True)
+    recipient_business_name = models.CharField(max_length=255, null=True, blank=True)
+    sender_business_profile = models.ForeignKey(BusinessProfile, null=True, blank=True, on_delete=models.SET_NULL,
+                                              related_name="sender_bookings")
+    recipient_business_profile = models.ForeignKey(BusinessProfile, null=True, blank=True, on_delete=models.SET_NULL,
+                                                 related_name="recipient_bookings")
     pickup_area = models.CharField(max_length=120, blank=True, default="")
     delivery_area = models.CharField(max_length=120, blank=True, default="")
     pickup_region = models.CharField(max_length=120, blank=True, default="")
@@ -126,7 +170,11 @@ class Package(models.Model):
     def advance_status(self):
         current = type(self).objects.select_for_update().get(pk=self.pk)
         self.status = current.status
-        order = DOORSTEP_STATUS_ORDER if current.service == self.Service.DOORSTEP else STATUS_ORDER
+        order = {
+            self.Service.CAMPUS: STATUS_ORDER,
+            self.Service.DOORSTEP: DOORSTEP_STATUS_ORDER,
+            self.Service.GENERAL: GENERAL_STATUS_ORDER,
+        }.get(current.service, ())
         if current.status not in order[:-1]:
             return False
         self.status = order[order.index(current.status) + 1]
@@ -134,7 +182,7 @@ class Package(models.Model):
         return True
 
 
-TERMINAL_STATUSES = ("delivered", "doorstep_delivered")
+TERMINAL_STATUSES = ("delivered", "doorstep_delivered", "general_delivered")
 
 
 class SavedAddress(models.Model):
@@ -148,7 +196,7 @@ class SavedAddress(models.Model):
     phone = models.CharField(max_length=20)
     address = models.CharField(max_length=255)
     town = models.CharField(max_length=120)
-    region = models.CharField(max_length=120)
+    region = models.CharField(max_length=120, blank=True)
     ghana_post_gps = models.CharField(max_length=40, blank=True)
     campus = models.CharField(max_length=255, blank=True)
     hall = models.CharField(max_length=255, blank=True)

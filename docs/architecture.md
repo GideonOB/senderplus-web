@@ -63,6 +63,13 @@ snapshot. PostgreSQL constraints and account row locks keep defaults and request
 replays consistent. Support replies and staff-only notes use separate tables.
 Operational delivery status remains independent of support status.
 
+General bookings store workflow, booker role, delivery purpose and business
+party separately. Account-owned business profiles have stable UUIDs in Render
+PostgreSQL. Each side can explicitly associate a profile while preserving its
+name and contact/location snapshot on the booking. Django resolves the profile
+against the booking account under the same transaction and owner lock that
+protect receipt replay. Public tracking reads a separate five-field projection.
+
 ## Media and booking email
 
 Django checks ownership before passing a processed image to private Supabase

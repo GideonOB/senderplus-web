@@ -42,8 +42,8 @@ export function AddressEditor({ initial = {}, source, onSaved, onCancel }) {
           onChange={event => change(name, event.target.value)} />
         {fields[name] && <span id={`${fieldId}-${name}-error`} role="alert" className="customer-error block">{String(fields[name])}</span>}
       </label>)}
-      <label><span className="plush-label">Region</span>
-        <select className="auth-input" value={values.region || ""} onChange={event => change("region", event.target.value)} required>
+      <label><span className="plush-label">Region (optional)</span>
+        <select className="auth-input" value={values.region || ""} onChange={event => change("region", event.target.value)}>
           <option value="">Choose region</option>
           {REGIONS.map(region => <option key={region}>{region}</option>)}
         </select>
@@ -112,7 +112,7 @@ export default function AddressesPage() {
     {error && <RequestError>{error}</RequestError>}
     {rows?.length > 0 && <ul className="divide-y">{rows.map(address => <li key={address.id} className="space-y-1 break-words py-3">
       <h2 className="font-semibold">{address.label}{address.is_default && " · Default"}</h2>
-      <p>{address.address}, {address.town}, {address.region}</p>
+      <p>{[address.address, address.town, address.region].filter(Boolean).join(", ")}</p>
       <p>{address.contact_name} · {address.phone}</p>
       {removing === address.id ? <div className="flex flex-wrap items-center gap-2">
         <span>Delete this saved address?</span>

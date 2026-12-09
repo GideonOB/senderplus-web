@@ -9,13 +9,18 @@ class PackageAdmin(admin.ModelAdmin):
         "sender_name",
         "recipient_name",
         "service",
+        "purpose",
+        "business_party",
         "status",
         "clarification_required",
         "created_at",
     )
-    search_fields = ("tracking_id", "sender_name", "recipient_name")
-    list_filter = ("service", "status", "clarification_required", "created_at")
-    readonly_fields = ("tracking_id", "service", "status", "created_at", "updated_at")
+    search_fields = ("tracking_id", "sender_name", "recipient_name", "sender_business_name", "recipient_business_name")
+    list_filter = ("service", "purpose", "business_party", "booking_role", "status", "clarification_required", "created_at")
+    readonly_fields = (
+        "tracking_id", "service", "status", "purpose", "business_party", "sender_business_name",
+        "recipient_business_name", "sender_business_profile", "recipient_business_profile", "created_at", "updated_at",
+    )
     actions = ("advance_status_action",)
 
     @admin.action(description="Advance status for selected packages")

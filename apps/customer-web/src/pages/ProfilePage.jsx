@@ -6,6 +6,7 @@ import { accountPhone } from "../phones";
 import femaleAvatar from "../assets/avatar2.png";
 import maleAvatar from "../assets/avatar1.png";
 import CustomerLayout from "../components/CustomerLayout";
+import BusinessProfiles from "../components/BusinessProfiles";
 import PackagePhoto from "../components/PackagePhoto";
 import { useDeliveryRequest } from "../hooks/useDeliveryRequest";
 import { photoPolicy } from "../photoPolicy";
@@ -449,6 +450,7 @@ const ProfilePage = () => {
           )}
         </div>
 
+        <BusinessProfiles key={userId || profile?.username || profile?.email} />
         <Link to="/addresses" className="plush-nav-link mt-4 inline-block">My addresses</Link>
         <div className="mt-8 border-t border-slate-200/80 pt-6">
           <h2 className="text-xl font-semibold text-slate-900">Change password</h2>

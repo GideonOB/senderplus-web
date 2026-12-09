@@ -6,6 +6,7 @@ import TrackingActions from "../components/TrackingActions";
 import { useAuth } from "../authContext";
 import PackagePhoto from "../components/PackagePhoto";
 import { useDeliveryRequest } from "../hooks/useDeliveryRequest";
+import { GENERAL_STEPS } from "../deliveryDisplay";
 
 const STATUS_STEPS = [
   ["waiting_bus", "Waiting for package to reach bus station"],
@@ -59,7 +60,7 @@ export default function TrackPage() {
     poll: true, publicRequest: true,
   });
   const pkg = result?.data?.tracking_id === code ? result.data : null;
-  const steps = DOORSTEP_STEPS.some(([status]) => status === pkg?.status) ? DOORSTEP_STEPS : STATUS_STEPS;
+  const steps = [GENERAL_STEPS, DOORSTEP_STEPS, STATUS_STEPS].find(sequence => sequence.some(([status]) => status === pkg?.status));
 
   function submit(event) {
     event.preventDefault();
@@ -92,12 +93,12 @@ export default function TrackPage() {
       <p>Last updated <time dateTime={pkg.updated_at}>{new Date(pkg.updated_at).toLocaleString("en-GH")}</time></p>
       {result.stale && <RequestError>Showing the last available status. Automatic refresh is temporarily unavailable.</RequestError>}
       <button type="button" onClick={refresh} className="plush-nav-link">Refresh status</button>
-      <h2 className="font-semibold">Possible delivery stages</h2>
+      {steps && <><h2 className="font-semibold">Possible delivery stages</h2>
       <ol className="list-decimal space-y-1 pl-6">
         {steps.map(([status, label]) => <li key={status} aria-current={status === pkg.status ? "step" : undefined}>
           {status === pkg.status ? <strong>{label} (current)</strong> : label}
         </li>)}
-      </ol>
+      </ol></>}
       <TrackingActions key={`share-${pkg.tracking_id}`} code={pkg.tracking_id} />
       <BookingPhoto key={`photo-${pkg.tracking_id}-${photoRefresh}`} trackingId={pkg.tracking_id} />
     </section>}

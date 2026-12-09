@@ -79,8 +79,8 @@ for current file locations or feature status.
    password. Repeat with an expired or used link and another browser. Request
    a fresh link there. Verify the ordinary legacy linking flow with separate
    disposable credentials. Use administrator assistance for privileged accounts.
-3. Book campus and doorstep deliveries as sender and recipient. Check actual
-   pickup/drop-off and contact snapshots, campus-only fields, unknown versus
+3. Test earlier campus and doorstep receipts alongside new general bookings. Check actual
+   pickup/drop-off and contact snapshots, optional instructions, unknown versus
    known weight, deliberate GHS value, and staff clarification. Do not use
    real customer records or schedule actual pickups for this check.
 4. Interrupt a submission after sending and retry. Confirm one tracking ID,
@@ -107,11 +107,11 @@ for current file locations or feature status.
    only to authorized staff. Actual coverage, response hours and commercial
    cancellation/refund rules remain operator decisions.
 3. Carry forward the [Prompt 1 hosted smoke test](#prompt-1-hosted-smoke-test),
-   including actual Supabase recovery email, account linking, both service and
-   booking roles, unknown weight, retries and private photo access.
+   including actual Supabase recovery email, account linking, legacy workflows,
+   new general bookings, all booker roles, unknown weight, retries and private photo access.
 4. Confirm a test customer sees only their dashboard counts and filtered
    deliveries. Save the pickup and delivery addresses separately, retry a save,
-   set/delete a default and reuse an address for each service. Check that
+   set/delete a default and reuse an address on both sides of a general booking. Check that
    existing booking snapshots and the profile retain their original values.
 5. Open a copied tracking link signed out. Check both stage sets, the recorded
    update timestamp, an interrupted refresh, the print layout and private data
@@ -127,3 +127,35 @@ Follow the [customer release configuration and smoke checklist](customer-release
 for the private bucket, backend-only credentials, additive migrations, coordinated
 release, cleanup and manual Gmail test. Hosted acceptance and physical-device
 verification for all three prompts remain open.
+
+## General booking and dashboard rollout
+
+1. Back up the business database and rehearse the upgrade on an isolated
+   PostgreSQL copy. Include a pre-change booking with an existing key, a private
+   photo reference and a non-initial legacy status. From `backend/`, run
+   `python manage.py migrate --plan`, then `python manage.py migrate`. Confirm
+   `packages.0007_general_bookings_and_business_profiles` is applied after
+   the private-media migrations. Historical classification should be null.
+2. Deploy the Django API first. Using a controlled account, check
+   `GET /business-profiles`, `GET /dashboard`, an old receipt lookup/replay and
+   a general booking with an explicitly unknown weight. The existing Render
+   database, Supabase Auth project and private bucket serve this release.
+3. Release the customer bundle after the API checks. Review `/home`, `/submit`,
+   an owner-only receipt and a signed-out tracking link. The hero image
+   variants and fonts ship with the bundle. Reopen an earlier pending draft
+   before starting a new booking on the same device. Check a cached legacy
+   client against the upgraded API and refresh it to view general tracking.
+4. Test a personal booking and a business booking for each party choice.
+   Change the collection contact, switch the booking role, interrupt a request,
+   and verify one receipt and one explicit business save. Test two accounts,
+   edit and remove a saved business, and compare the original receipt. Use
+   staff access to verify the general stages, both legacy stage sets, and
+   clarification for unknown weight or bulky parcels.
+5. Retain the expanded schema and the general-aware API if the frontend needs
+   to roll back. A previous API cannot interpret general bookings. Restore
+   service with a forward fix once customers have used the new workflow.
+
+The hosted Render/Netlify/Supabase account and private-media checks, controlled
+Gmail booking-email receipt, and physical Android Chrome and iPhone Safari
+acceptance require separate evidence. The booking-email processor is still
+manual. [Customer release checklist](customer-release.md)
