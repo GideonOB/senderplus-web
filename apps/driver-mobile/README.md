@@ -5,9 +5,15 @@ There is no app manifest, dependency installation, or runnable driver UI yet.
 Initialize the Expo project here when driver implementation begins, with package
 name `@senderplus/driver-mobile` and its own app identifiers and release settings.
 
+The [driver app and dispatch plan](../../docs/driver-app-plan.md) describes
+the build order, operational rules and acceptance demonstrations for fleet
+drivers and vetted independent partners.
+
 Planned responsibilities:
 
-- Driver access, availability, assigned deliveries, and status updates.
+- Approved driver and vehicle access, availability, assigned deliveries and custody updates.
+- Nearby offers, reservable scheduled pickups and per-job partner earnings.
+- Fleet routes with ordered stops, parcel manifests and hub handovers.
 - Navigation using Google Maps and GhanaPostGPS address information, supplemented
   by customer-confirmed pins, landmarks, and delivery instructions.
 - Delivery issue reporting, proof photos, and customer communication by text and
