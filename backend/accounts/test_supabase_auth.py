@@ -84,6 +84,26 @@ class SupabaseAuthTests(TestCase):
         self.assertEqual(UserRole.objects.count(), 1)
         self.assertEqual(self.http.call_args.kwargs["timeout"], 5)
 
+    def test_existing_bearer_rechecks_driver_vetting_and_role(self):
+        from drivers.models import Decision, Driver, Pairing, Vehicle
+
+        self.remote["user_metadata"]["role"] = "driver"
+        self.assertEqual(self.bootstrap(self.token({"app_metadata": {"role": "driver"}})).status_code, 200)
+        user = SupabaseIdentity.objects.get().user
+        reviewer = User.objects.create_user("fictional-reviewer", is_staff=True)
+        driver = Driver.objects.create(user=user, kind="fleet")
+        vehicle = Vehicle.objects.create(label="Test van")
+        pair = Pairing.objects.create(driver=driver, vehicle=vehicle)
+        access = f"/driver/vehicles/{vehicle.pk}/access"
+        for target in ({"driver": driver}, {"vehicle": vehicle}, {"pairing": pair}):
+            Decision.objects.create(**target, reviewer=reviewer, outcome="approved", reason="Demo")
+        self.assertEqual(self.client.get(access).status_code, 403)
+        UserRole.objects.create(user=user, role="driver")
+        self.assertEqual(self.client.get(access).status_code, 200)
+        Decision.objects.create(driver=driver, reviewer=reviewer, outcome="suspended", reason="Demo")
+        self.assertEqual(self.client.get(access).status_code, 403)
+        self.assertEqual(self.client.get("/driver/status").data["state"], "suspended")
+
     def test_bootstrap_does_not_overwrite_profile_on_next_signin(self):
         self.bootstrap()
         self.client.patch("/auth/profile", {"first_name": "Updated"}, format="json")
