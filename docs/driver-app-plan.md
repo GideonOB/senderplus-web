@@ -391,6 +391,9 @@ path. Use these measures to tune coverage and workload rules before expanding.
 
 ## Implementation order and acceptance
 
+Use the [ten implementation prompts](driver-app-prompts.md) to work through
+these six batches and verify each change before starting the next one.
+
 | Batch | Deliverable | Acceptance demonstration |
 | --- | --- | --- |
 | **1. Approved driver access and manual assignment** | Initialize the native app. Add driver/vehicle approvals, a direct task and assignment history, scoped staff actions, driver sign-in, Today and job detail. Start device persistence and retry identifiers. | A customer books. Staff assign an approved fleet or partner driver. The correct driver sees the job. A second driver is denied, and reassignment removes the former driver's access. |
@@ -408,12 +411,11 @@ vehicle changes, reserve races, reassignment after custody, partial manifests
 and failed proof uploads. Measure battery and data use on phones. Record
 automated, hosted and field results separately.
 
-**First PR.** Implement Batch 1 with one manually assigned direct job,
-approved fleet and partner fixture accounts, and a dispatcher who can reassign
-it. Use sample addresses and vehicles. Demo real assigned-job reads in the
-native app and verify ownership and revocation in Django. This work can proceed
-while business owners map the zones and complete vetting, proof and commercial
-decisions.
+**First two PRs.** Prompt 1 establishes driver and vehicle access. Prompt 2
+adds one manually assigned direct job. Use fleet and partner fixtures and a
+scoped dispatcher to demonstrate assigned-job reads and reassignment in the
+native app. This work can proceed while business owners map the zones and
+complete vetting, proof and commercial decisions.
 
 **Before opening the pilot to real work.** Confirm service polygons and
 vehicle/route rules, especially the intended Hilltop boundary. Set vetting and

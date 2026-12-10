@@ -7,7 +7,8 @@ name `@senderplus/driver-mobile` and its own app identifiers and release setting
 
 The [driver app and dispatch plan](../../docs/driver-app-plan.md) describes
 the build order, operational rules and acceptance demonstrations for fleet
-drivers and vetted independent partners.
+drivers and vetted independent partners. Start each coding task with the
+[matching implementation prompt](../../docs/driver-app-prompts.md).
 
 Planned responsibilities:
 
