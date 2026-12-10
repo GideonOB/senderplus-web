@@ -26,7 +26,7 @@ and the new hosted flows still need a controlled smoke test.
 | Role | Permission supplied in this phase |
 | --- | --- |
 | Customer | Own profile; default for new and existing users |
-| Driver | Role foundation only; no arbitrary package status updates |
+| Driver | Vehicle access when the driver, vehicle and pairing all have current approvals |
 | Dispatcher | Existing package status-advance endpoint |
 | Manager | Existing package status-advance endpoint |
 | Admin | Existing package status-advance endpoint; no role-management API |

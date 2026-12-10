@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "Sender+ Driver",
+    "slug": "senderplus-driver",
+    "version": "0.1.0",
+    "ios": { "bundleIdentifier": "com.senderplus.driver" },
+    "android": { "package": "com.senderplus.driver" },
+    "plugins": ["expo-secure-store"]
+  }
+}
