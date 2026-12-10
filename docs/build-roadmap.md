@@ -2,13 +2,18 @@
 
 Planning baseline: 23 November 2026. Reviewed against the source included in merged PR #50 (main commit 587e599). Milestone 1 records the implementation status of the booking-account and tracking work. Later work remains planned.
 
-## Current priority — 5 December 2026
+## Current priority — 10 December 2026
 
-Complete and verify the customer web app before beginning the driver app. Follow
-[Customer app completion: three implementation prompts](customer-app-completion-plan.md)
-for the current execution order, copy-ready prompts, acceptance gates and progress
-tracker. This replaces the earlier next-step recommendation to build driver
-assignments immediately. The milestones below retain the broader platform scope.
+The redesigned customer dashboard and general booking flow are merged in PR #56.
+Follow the [driver app and dispatch plan](driver-app-plan.md) for the next
+implementation sequence. Start with approved driver access and manual assignment,
+then build the shared delivery workflow for fleet and independent drivers.
+
+Continue customer verification in parallel using the
+[customer completion plan](customer-app-completion-plan.md) and
+[customer release checklist](customer-release.md). Record hosted and physical
+device results before opening the pilot. The milestones below retain the broader
+platform scope.
 
 Booking-account access and PR #52's customer tracking/photo changes are merged.
 Gideon has reported receiving signup email and successfully signing in, booking
@@ -34,7 +39,7 @@ Weight may be unknown. Collect item examples, approximate packed size and parcel
 
 Customers can explicitly save pickup and/or delivery addresses after a booking into their private address book, label them and choose defaults. Do not automatically overwrite a profile/home address. Existing bookings keep address/contact snapshots.
 
-The [customer completion plan](customer-app-completion-plan.md#current-customer-product-direction) contains the detailed decisions and implementation guidance. Batch 1 includes the necessary service-aware booking/status foundation; Batch 2 adds address saving and reuse. The broader driver/custody milestones below remain deferred until customer readiness.
+The [customer completion plan](customer-app-completion-plan.md#current-customer-product-direction) contains the detailed decisions and implementation guidance. Batch 1 includes the necessary service-aware booking/status foundation; Batch 2 adds address saving and reuse. The [driver plan](driver-app-plan.md) covers the dispatch, custody and tracking additions that build on these flows.
 
 ### Prompt 1 implementation
 
@@ -115,8 +120,8 @@ booking account's photo to customer tracking and removes its demo Advance Status
 control; record hosted verification of those changes in the
 [customer completion plan](customer-app-completion-plan.md). Follow the
 [delivery API and release notes](deliveries.md) for rollout compatibility and
-guest booking behavior. Complete the three customer batches before starting
-the remaining driver assignment work below.
+guest booking behavior. Follow the [driver plan](driver-app-plan.md) for
+the remaining assignment work below.
 
 Remaining assignment work:
 
@@ -292,9 +297,10 @@ Later: provide Google Maps configuration/budget, verify the GhanaPostGPS integra
 Booking accounts, private customer list/detail and minimal public tracking are
 implemented, followed by the merged PR #52 photo/status-control fix.
 
-Now follow the [three-prompt customer completion plan](customer-app-completion-plan.md):
-reliable accounts/bookings, complete customer experience, then secure media and
-release verification. Record automated, deployed and hosted-verified states
-separately. After the customer pilot gate, return to assignment authorization,
-delivery lifecycle/event history and the first three-client demonstration.
-Calendar estimates follow confirmed scope and observed implementation progress.
+Use the [driver app and dispatch plan](driver-app-plan.md) for implementation
+batches and acceptance demonstrations. The first batch covers approved driver
+access, vehicles and permission-scoped assignment. Later batches add custody,
+scheduled pickups and offers, fleet routes, messaging and field validation.
+Track the remaining customer acceptance evidence in the
+[customer completion plan](customer-app-completion-plan.md). Record automated,
+hosted and field results separately.
