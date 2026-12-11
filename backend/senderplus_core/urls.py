@@ -1,8 +1,11 @@
 from django.contrib import admin
 from django.urls import include, path
-from drivers.views import DriverStatus, VehicleAccess, Today, JobDetail
+from drivers.views import ActionReceipt, JobAction, ProofView, DriverStatus, VehicleAccess, Today, JobDetail
 
 urlpatterns = [
+    path("driver/jobs/<int:assignment_id>/actions", JobAction.as_view()),
+    path("driver/jobs/<int:assignment_id>/actions/<int:version>/<uuid:request_id>", ActionReceipt.as_view()),
+    path("deliveries/<str:tracking_id>/proof", ProofView.as_view()),
     path("driver/status", DriverStatus.as_view()),
     path("driver/jobs", Today.as_view()),
     path("driver/jobs/<int:assignment_id>", JobDetail.as_view()),

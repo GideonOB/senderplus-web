@@ -7,6 +7,7 @@ from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
 from accounts.models import CustomerProfile
+from drivers.models import CustodyEvent
 from packages.models import Package, PrivateMedia
 from packages.private_media import Storage, StorageUnavailable
 
@@ -26,6 +27,7 @@ class Command(BaseCommand):
         eligible = PrivateMedia.objects.filter(
             bucket=settings.SUPABASE_MEDIA_BUCKET, updated_at__lt=age,
         ).filter(
+            ~Exists(CustodyEvent.objects.filter(private_photo_id=OuterRef("pk"))),
             ~Exists(Package.objects.filter(private_photo_id=OuterRef("pk"))),
             ~Exists(CustomerProfile.objects.filter(private_photo_id=OuterRef("pk"))),
         )

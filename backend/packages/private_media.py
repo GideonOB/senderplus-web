@@ -18,7 +18,7 @@ from rest_framework.exceptions import APIException, ValidationError
 from .models import PrivateMedia
 
 BUCKET_PATTERN = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}\Z")
-PATH_PATTERN = re.compile(r"(?:parcel|profile)/[a-f0-9]{32}\.jpg\Z")
+PATH_PATTERN = re.compile(r"(?:parcel|profile|proof)/[a-f0-9]{32}\.jpg\Z")
 
 
 class StorageUnavailable(APIException):

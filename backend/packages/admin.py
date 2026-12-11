@@ -25,6 +25,12 @@ class PackageAdmin(admin.ModelAdmin):
     )
     actions = ("advance_status_action",)
 
+    def save_model(self, request, obj, form, change):
+        if change:
+            # Never overwrite a concurrent collection or delivery with a stale form.
+            obj.status = Package.objects.select_for_update().get(pk=obj.pk).status
+        super().save_model(request, obj, form, change)
+
     def has_advance_permission(self, request):
         return can_manage_deliveries(request.user)
 

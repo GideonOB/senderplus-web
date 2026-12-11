@@ -170,6 +170,8 @@ class Package(models.Model):
     @transaction.atomic
     def advance_status(self):
         current = type(self).objects.select_for_update().get(pk=self.pk)
+        if current.assignments.exists():
+            return False
         self.status = current.status
         order = {
             self.Service.CAMPUS: STATUS_ORDER,
@@ -273,6 +275,7 @@ class SupportInternalNote(models.Model):
 class PrivateMedia(models.Model):
     class Purpose(models.TextChoices):
         PARCEL = "parcel", "Parcel photo"
+        PROOF = "proof", "Delivery proof"
         PROFILE = "profile", "Profile photo"
 
     class State(models.TextChoices):

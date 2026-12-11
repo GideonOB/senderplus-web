@@ -213,6 +213,15 @@ class MyDeliveryDetailView(BookedDeliveriesMixin, generics.RetrieveAPIView):
     serializer_class = PackageDetailSerializer
     lookup_field = "tracking_id"
 
+    def retrieve(self, request, *args, **kwargs):
+        from drivers.models import CustodyEvent
+
+        package = self.get_object()
+        data = self.get_serializer(package).data
+        events = CustodyEvent.objects.filter(assignment__task_id=package.pk, action__in=["arrive", "collect", "deliver"])
+        data["milestones"] = list(events.order_by("pk").values("action", "recorded_at"))
+        return Response(data)
+
     def get_queryset(self):
         return super().get_queryset().select_related("confirmation_email")
 

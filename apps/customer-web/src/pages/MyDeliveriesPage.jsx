@@ -164,6 +164,23 @@ export function DeliveryDetailPage() {
             ["Description", delivery.description],
             ["Dimensions", delivery.dimensions], ["Handling or loading", delivery.handling],
           ]} />
+          {delivery.milestones?.length > 0 && (
+            <section className="workspace-panel booking-section">
+              <h2>Confirmed milestones</h2>
+              <ol>{delivery.milestones.map(({ action, recorded_at }, index) => (
+                <li key={index}>
+                  {{ arrive: "Driver arrived at pickup", collect: "Parcel collected", deliver: "Delivered" }[action]}
+                  {" · "}<DeliveryDate timestamp={recorded_at} />
+                </li>
+              ))}</ol>
+              {delivery.milestones.some(item => item.action === "deliver") && (
+                <details className="print:hidden">
+                  <summary className="text-link cursor-pointer">Delivery proof</summary>
+                  <PackagePhoto state="available" alt="Delivery proof" accessPath={`/deliveries/${encodeURIComponent(trackingId)}/proof`} />
+                </details>
+              )}
+            </section>
+          )}
           <section aria-label="Package photo" className="workspace-panel booking-section print:hidden">
             <h2 className="font-semibold text-slate-900">Package photo</h2>
             <PackagePhoto photoUrl={photoUrl} state={delivery.photo_state} accessPath={`/deliveries/${encodeURIComponent(trackingId)}/photo`} />
