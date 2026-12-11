@@ -4,12 +4,24 @@ export function actionPath(api, id) {
 
 export async function recover(api, token, pending, request = fetch) {
   const { id, version, request_id } = pending;
-  const response = await request(actionPath(api, id) + '/' + version + '/' + request_id, {
-    headers: { Authorization: 'Bearer ' + token },
-  });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error('Could not check confirmation. Refresh to retry.');
-  return response.json();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const response = await request(actionPath(api, id) + '/' + version + '/' + request_id, {
+      headers: { Authorization: 'Bearer ' + token },
+      signal: controller.signal,
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error('Could not check confirmation. Refresh to retry.');
+    return await response.json();
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error('Confirmation check timed out. Retry or refresh to check again.');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export async function sendAction(api, token, job, input, request = fetch) {
