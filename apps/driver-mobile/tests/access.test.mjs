@@ -55,7 +55,7 @@ test('linking conflicts leave setup retryable; offline refresh replaces clearanc
   const app = harness();
   app.signIn('fleet', 'a');
   app.respond(() => ({ ok: false, status: 409 }));
-  assert.deepEqual(await app.refresh(), { error: 'Your existing account needs linking. Contact Sender+ support.' });
+  assert.deepEqual(await app.refresh(), { denied: true, error: 'Your existing account needs linking. Contact Sender+ support.' });
   app.respond(() => ({ ok: true, json: async () => ready }));
   assert.deepEqual(await app.refresh(), { status: ready });
   app.respond(() => { throw new TypeError('Offline'); });

@@ -1,4 +1,4 @@
-from django.db.models import Case, CharField, F, OuterRef, Subquery, Value, When
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
@@ -9,16 +9,9 @@ from rest_framework.views import APIView
 
 from accounts.models import UserRole
 from accounts.supabase_auth import SupabaseAuthentication
-from .models import Decision, Driver, Pairing
-
-
-def current_state(subject, reference, now):
-    # Expiry applies to the latest effective decision. Never revive an older approval.
-    decisions = Decision.objects.filter(**{subject: OuterRef(reference)}, effective_at__lte=now)
-    states = decisions.annotate(state=Case(
-        When(expires_at__lte=now, then=Value("expired")), default=F("outcome"), output_field=CharField(),
-    ))
-    return Subquery(states.values("state")[:1])
+from packages.models import TERMINAL_STATUSES
+from .eligibility import current_state, eligible_pairings
+from .models import Assignment, Driver
 
 
 def access_for(user):
@@ -34,10 +27,7 @@ def access_for(user):
             if not user.senderplus_roles.filter(role=UserRole.Role.DRIVER).exists():
                 state = "role_required"
             else:
-                pairings = Pairing.objects.filter(driver=driver).annotate(
-                    pairing_state=current_state("pairing", "pk", now),
-                    vehicle_state=current_state("vehicle", "vehicle_id", now),
-                ).filter(pairing_state="approved", vehicle_state="approved").order_by("vehicle__label")
+                pairings = eligible_pairings(now).filter(driver=driver).order_by("vehicle__label")
                 vehicles = [{"id": pk, "label": label} for pk, label in pairings.values_list("vehicle_id", "vehicle__label")]
                 state = "ready" if vehicles else "vehicle_required"
     return {"kind": driver.kind if driver else None, "driver_review": (driver.review or "pending") if driver else None,
@@ -59,3 +49,39 @@ class VehicleAccess(DriverStatus):
             if vehicle["id"] == vehicle_id:
                 return Response(vehicle)
         raise PermissionDenied("You are not cleared to use this vehicle.")
+
+
+def current_jobs(user):
+    return Assignment.objects.filter(
+        ended_at__isnull=True, pairing__in=eligible_pairings().filter(driver__user=user),
+    ).exclude(task__status__in=TERMINAL_STATUSES).select_related("task", "pairing__vehicle").order_by("assigned_at", "pk")
+
+
+def job_summary(row):
+    return {"id": row.pk, "tracking": row.task.tracking_id}
+
+
+class Today(DriverStatus):
+    def get(self, request):
+        return Response([job_summary(row) for row in current_jobs(request.user)])
+
+
+class JobDetail(DriverStatus):
+    def get(self, request, assignment_id):
+        row = get_object_or_404(current_jobs(request.user), pk=assignment_id)
+        booking = row.task
+        return Response({
+            **job_summary(row), "parcel": booking.package_name, "description": booking.description,
+            "handling": booking.handling, "vehicle": row.pairing.vehicle.label,
+            "pickup": {"address": booking.sender_address, "area": booking.pickup_area, "region": booking.pickup_region,
+                       "gps": booking.pickup_gps, "instructions": booking.pickup_instructions,
+                       "contact": booking.sender_name, "phone": booking.sender_phone,
+                       "operator": booking.transport_operator, "reference": booking.parcel_reference,
+                       "arrival": booking.expected_arrival,
+                       "pin": [float(row.pickup_latitude), float(row.pickup_longitude)]
+                       if row.pickup_latitude is not None and row.pickup_longitude is not None else None},
+            "delivery": {"address": booking.recipient_address, "area": booking.delivery_area,
+                         "region": booking.delivery_region, "gps": booking.delivery_gps,
+                         "instructions": booking.delivery_instructions, "contact": booking.recipient_name,
+                         "phone": booking.recipient_phone, "campus": booking.campus, "hall": booking.hall},
+        })

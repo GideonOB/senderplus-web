@@ -51,7 +51,27 @@ for one vehicle and returns 403 for an unavailable or foreign vehicle.
 Sign-in and cold session restoration establish the account through `POST /auth/session`.
 Manual refresh, foreground refresh and token rotation for that account fetch
 `GET /driver/status` directly with the current Supabase bearer token.
-Manual assignment begins in Prompt 2.
+## Manual dispatch
+
+1. Book a fictional parcel in the customer app and copy the tracking reference.
+2. Sign into Django admin as an active staff account with the **dispatcher**
+   business role (or a superuser). Open **Drivers → Dispatch bookings**, search
+   for the reference, and open the booking. Select the approved fleet driver
+   and vehicle. If dispatch has confirmed a pickup pin, enter both coordinates.
+3. Open **Today** as that driver and refresh. Tap the tracking reference to see
+   the job details. **Navigate to pickup** opens Google Maps with the confirmed
+   pin, or the recorded address, area and region. Check the original GhanaPostGPS
+   and landmark instructions on the detail screen.
+4. Before collection, reopen the same booking in admin, select the approved
+   partner and vehicle, and give a reason. Refresh both apps. The fleet driver
+   loses the job and the partner can now open it. Both assignments remain in
+   the admin history. Customer tracking advances through the usual parcel workflow.
+
+Today includes unfinished assignments from earlier days. After an offline
+refresh the app labels the last successful sync. Its app-private SQLite cache
+stores assignment IDs and tracking references for the signed-in account. Offline
+summaries are visible for up to 12 hours after sync. Sign-out and account changes clear it. Contacts, addresses,
+instructions and directions require a fresh authorized detail response.
 
 ## Local checks
 

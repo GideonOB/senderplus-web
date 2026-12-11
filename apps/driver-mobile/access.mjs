@@ -26,11 +26,13 @@ export function driverSession(previous, next, base, request = fetch) {
     try {
       if (!established) {
         const setup = await request(origin + '/auth/session', { method: 'POST', headers, signal });
-        if (setup.status === 409) return { error: 'Your existing account needs linking. Contact Sender+ support.' };
+        if (setup.status === 409) return { denied: true, error: 'Your existing account needs linking. Contact Sender+ support.' };
+        if ([401, 403].includes(setup.status)) return { denied: true, error: "Access denied. Please sign in again." };
         if (!setup.ok) throw new Error();
         established = true;
       }
       const response = await request(origin + '/driver/status', { method: 'GET', headers, signal });
+      if ([401, 403].includes(response.status)) return { denied: true, error: "Access denied. Please sign in again." };
       if (!response.ok) throw new Error();
       const status = await response.json();
       if (!Object.prototype.hasOwnProperty.call(messages, status?.state) || !Array.isArray(status.eligible_vehicles)) {

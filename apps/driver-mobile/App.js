@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AppState, Button, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { createClient, processLock } from '@supabase/supabase-js';
+import Today, { summaries } from './Today';
 import { driverSession, messages } from './access.mjs';
 
 const api = process.env.EXPO_PUBLIC_API_BASE_URL;
@@ -23,6 +24,7 @@ export default function App() {
   useEffect(() => {
     if (!client) return;
     const { data } = client.auth.onAuthStateChange((_event, next) => {
+      summaries.select(next?.user.id ?? null).catch(() => {});
       setSession(previous => driverSession(previous, next, api));
     });
     const focus = state => {
@@ -66,6 +68,7 @@ export default function App() {
         {response.status.eligible_vehicles.map(vehicle => <Text key={vehicle.id} style={styles.copy}>{vehicle.label}</Text>)}</View>
         : <Text accessibilityLiveRegion="polite">{response?.error || 'Checking current approval…'}</Text>}
       <Button title={response?.error ? 'Retry' : 'Refresh access'} onPress={() => retry(n => n + 1)} />
+      <Today key={session.accountId} session={session} response={response} refresh={() => retry(n => n + 1)} />
       <Button title="Sign out" disabled={busy} onPress={authenticate} />
     </> : <>
       <Text>Email</Text><TextInput style={styles.input} accessibilityLabel="Email" autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} />
