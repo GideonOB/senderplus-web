@@ -87,7 +87,7 @@ for current file locations or feature status.
    reopening after refresh, and a useful response to a direct success URL
    without a receipt. Check that a second account cannot access the booking
    detail or photo and public tracking exposes only status fields.
-5. Use a staff test account for the two service-specific status sequences.
+5. Use an authorized dispatcher test account for the two service-specific status sequences.
    Verify customers cannot change status. Record mobile device, browser and
    network evidence before marking hosted acceptance complete.
 

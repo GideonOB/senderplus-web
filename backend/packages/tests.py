@@ -2,6 +2,7 @@ from base64 import b64decode
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -246,7 +247,7 @@ class PackageApiTests(TestCase):
         )
         self.assertEqual(self.client.get(second_data["previous"]).json(), first_data)
 
-    def test_advance_status_requires_staff(self):
+    def test_advance_status_with_explicit_permission(self):
         package = self.create_package(booked_by=self.alice)
         status_url = f"/advance-status/{package.tracking_id}"
 
@@ -261,6 +262,7 @@ class PackageApiTests(TestCase):
 
         user_model = get_user_model()
         staff_user = user_model.objects.create_user(username="staff", is_staff=True)
+        staff_user.user_permissions.add(Permission.objects.get(codename="advance_package_status"))
         self.authenticate_as(staff_user)
 
         response = self.client.post(

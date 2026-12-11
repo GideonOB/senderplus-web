@@ -48,7 +48,9 @@ creation in admin. A new decision records each change of outcome.
 `GET /driver/status` returns the caller’s review, driver kind, access state and
 eligible vehicles. `GET /driver/vehicles/{id}/access` checks current authorization
 for one vehicle and returns 403 for an unavailable or foreign vehicle.
-Both endpoints use the Supabase bearer token after `POST /auth/session`.
+Sign-in and cold session restoration establish the account through `POST /auth/session`.
+Manual refresh, foreground refresh and token rotation for that account fetch
+`GET /driver/status` directly with the current Supabase bearer token.
 Manual assignment begins in Prompt 2.
 
 ## Local checks

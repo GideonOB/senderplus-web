@@ -9,19 +9,38 @@ export const messages = {
   ready: 'You are cleared to work with the vehicles listed below.',
 };
 
-export async function loadAccess(base, token, signal, request = fetch) {
-  const headers = { Authorization: 'Bearer ' + token };
-  for (const [path, method] of [['/auth/session', 'POST'], ['/driver/status', 'GET']]) {
-    const response = await request(base.replace(/\/$/, '') + path, { method, headers, signal });
-    if (!response.ok) throw new Error(response.status === 409
-      ? 'Your existing account needs linking. Contact Sender+ support.'
-      : 'Could not verify access. Check your connection and retry, or sign in again.');
-    if (method === 'GET') {
-      const result = await response.json();
-      if (!Object.prototype.hasOwnProperty.call(messages, result?.state) || !Array.isArray(result.eligible_vehicles)) {
-        throw new Error('Could not read your driver status. Please retry.');
+// Each sign-in owns its setup flag. An in-flight request for an old account
+// can only update its own closure, even if it finishes after an account switch.
+export function driverSession(previous, next, base, request = fetch) {
+  if (!next) return null;
+  const accountId = next.user.id;
+  const token = next.access_token;
+  if (previous?.accountId === accountId) {
+    return previous.token === token ? previous : { ...previous, token };
+  }
+
+  let established = false;
+  async function loadAccess(token, signal) {
+    const headers = { Authorization: 'Bearer ' + token };
+    const origin = base.replace(/\/$/, '');
+    try {
+      if (!established) {
+        const setup = await request(origin + '/auth/session', { method: 'POST', headers, signal });
+        if (setup.status === 409) return { error: 'Your existing account needs linking. Contact Sender+ support.' };
+        if (!setup.ok) throw new Error();
+        established = true;
       }
-      return result;
+      const response = await request(origin + '/driver/status', { method: 'GET', headers, signal });
+      if (!response.ok) throw new Error();
+      const status = await response.json();
+      if (!Object.prototype.hasOwnProperty.call(messages, status?.state) || !Array.isArray(status.eligible_vehicles)) {
+        return { error: 'Could not read your driver status. Please retry.' };
+      }
+      return { status };
+    } catch {
+      return { error: signal?.aborted ? 'Connection timed out. Please retry.'
+        : 'Could not verify access. Check your connection and retry, or sign in again.' };
     }
   }
+  return { accountId, token, loadAccess };
 }

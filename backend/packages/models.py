@@ -106,6 +106,7 @@ class Package(models.Model):
     request_fingerprint = models.CharField(max_length=64, blank=True, default="", editable=False)
 
     class Meta:
+        permissions = [("advance_package_status", "Can advance delivery status")]
         indexes = [models.Index(fields=["booked_by", "-created_at", "-id"], name="booking_owner_recent_idx")]
         constraints = [
             models.UniqueConstraint(fields=["booked_by", "idempotency_key"], name="unique_package_booking_request"),

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AppState, Button, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { createClient, processLock } from '@supabase/supabase-js';
-import { loadAccess, messages } from './access.mjs';
+import { driverSession, messages } from './access.mjs';
 
 const api = process.env.EXPO_PUBLIC_API_BASE_URL;
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
@@ -22,7 +22,9 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!client) return;
-    const { data } = client.auth.onAuthStateChange((_event, next) => setSession(next));
+    const { data } = client.auth.onAuthStateChange((_event, next) => {
+      setSession(previous => driverSession(previous, next, api));
+    });
     const focus = state => {
       if (state === 'active') {
         client.auth.startAutoRefresh();
@@ -33,19 +35,16 @@ export default function App() {
     const listener = AppState.addEventListener('change', focus);
     return () => { listener.remove(); data.subscription.unsubscribe(); client.auth.stopAutoRefresh(); };
   }, []);
-  const token = session?.access_token;
   useEffect(() => {
-    if (!token) return;
+    if (!session) return;
     const controller = new AbortController();
     let current = true;
     const timeout = setTimeout(() => controller.abort(), 15000);
-    loadAccess(api, token, controller.signal).then(status => {
-      if (current) setResult({ token, attempt, status });
-    }).catch(error => {
-      if (current) setResult({ token, attempt, error: error.name === 'AbortError' ? 'Connection timed out. Please retry.' : error.message });
+    session.loadAccess(session.token, controller.signal).then(outcome => {
+      if (current) setResult({ session, attempt, ...outcome });
     }).finally(() => clearTimeout(timeout));
     return () => { current = false; clearTimeout(timeout); controller.abort(); };
-  }, [token, attempt]);
+  }, [session, attempt]);
 
   async function authenticate() {
     setNotice('');
@@ -55,11 +54,11 @@ export default function App() {
         : await client.auth.signInWithPassword({ email: email.trim(), password });
       if (error) throw error;
       setPassword('');
-      setResult(null);
+      if (session) setResult(null);
     } catch (error) { setNotice(error.message); }
     finally { setBusy(false); }
   }
-  const response = result?.token === token && result?.attempt === attempt ? result : null;
+  const response = result?.session === session && result?.attempt === attempt ? result : null;
   return <SafeAreaView style={styles.screen}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
     <Text style={styles.brand}>Sender+ Driver</Text><Text accessibilityRole="header" style={styles.title}>{session ? 'Driver access' : 'Driver sign-in'}</Text>
     {!client ? <Text>Driver app configuration is missing.</Text> : session === undefined ? <Text>Restoring sign-in…</Text> : session ? <>

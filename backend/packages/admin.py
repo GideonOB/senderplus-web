@@ -1,4 +1,6 @@
 from django.contrib import admin
+
+from accounts.permissions import can_manage_deliveries
 from .models import BookingEmail, Package, SupportInternalNote, SupportMessage, SupportRequest
 
 
@@ -23,7 +25,10 @@ class PackageAdmin(admin.ModelAdmin):
     )
     actions = ("advance_status_action",)
 
-    @admin.action(description="Advance status for selected packages")
+    def has_advance_permission(self, request):
+        return can_manage_deliveries(request.user)
+
+    @admin.action(permissions=["advance"], description="Advance status for selected packages")
     def advance_status_action(self, request, queryset):
         for package in queryset:
             package.advance_status()

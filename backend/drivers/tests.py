@@ -8,6 +8,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
+from packages.models import Package, STATUS_ORDER
 from .models import Decision, Driver, Pairing, Vehicle
 
 User = get_user_model()
@@ -92,3 +93,25 @@ class DriverAccessTests(TestCase):
         self.assertEqual(Decision.objects.filter(driver=self.fleet.driver).count(), 2)
         self.assertEqual(self.client.post(reverse("admin:drivers_decision_change", args=[row.pk]), payload).status_code, 403)
         self.assertEqual(self.client.get(reverse("admin:accounts_userrole_add")).status_code, 403)
+
+        parcel = Package.objects.create(package_name="Fictional parcel")
+        path = reverse("advance-status", args=[parcel.tracking_id])
+        self.api.force_authenticate(self.staff)
+        self.assertEqual(self.api.post(path).status_code, 403)
+        parcel.refresh_from_db()
+        self.assertEqual(parcel.status, STATUS_ORDER[0])
+
+        # Even a reviewer allowed to inspect parcels cannot run the admin bulk action.
+        self.staff.user_permissions.add(Permission.objects.get(codename="view_package"))
+        parcel_list = reverse("admin:packages_package_changelist")
+        self.assertNotContains(self.client.get(parcel_list), "advance_status_action")
+        self.client.post(parcel_list, {"action": "advance_status_action", "_selected_action": parcel.pk})
+        parcel.refresh_from_db()
+        self.assertEqual(parcel.status, STATUS_ORDER[0])
+
+        dispatcher = User.objects.create_user("dispatcher")
+        UserRole.objects.create(user=dispatcher, role=UserRole.Role.DISPATCHER)
+        self.api.force_authenticate(dispatcher)
+        self.assertEqual(self.api.post(path).status_code, 200)
+        parcel.refresh_from_db()
+        self.assertEqual(parcel.status, STATUS_ORDER[1])

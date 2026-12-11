@@ -31,8 +31,13 @@ and the new hosted flows still need a controlled smoke test.
 | Manager | Existing package status-advance endpoint |
 | Admin | Existing package status-advance endpoint; no role-management API |
 
-Multiple roles are allowed. Legacy `is_staff` retains its package-status permission
-during migration. The dashboard, deliveries, saved addresses and support history
+Multiple roles are allowed. For a legacy delivery operator who previously relied on
+`is_staff`, a superuser should open **Users** in Django admin, select that
+operator and grant **Packages → Package → Can advance delivery status**
+(`packages.advance_package_status`) under **User permissions**. Grant it only
+to confirmed operators. Vetting reviewers need only their driver admin permissions.
+
+The dashboard, deliveries, saved addresses and support history
 are scoped to the signed-in Django account. Staff support access uses explicit
 Django admin permissions. Guest tracking and the compatibility booking path are
 described in [Deliveries](deliveries.md). Assignments, branch scope and
