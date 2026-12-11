@@ -1,0 +1,11 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>{{ task.package_name }} · {{ task.get_status_display }}</p>
+{% if before_pickup %}
+<form method="post">{% csrf_token %}{{ form.as_p }}<input type="submit" value="Save assignment"></form>
+{% else %}<p>Dispatch is closed for this booking.</p>{{ form.non_field_errors }}{% endif %}
+<h2>Assignment history</h2>
+<table><tr><th>Version</th><th>Driver and vehicle</th><th>Dispatcher</th><th>Assigned</th><th>Ended</th><th>Reason</th></tr>
+{% for row in history %}<tr><td>{{ row.version }}</td><td>{{ row.pairing }}</td><td>{{ row.dispatcher }}</td><td>{{ row.assigned_at }}</td><td>{{ row.ended_at|default_if_none:"Current" }}</td><td>{{ row.reason }}</td></tr>
+{% empty %}<tr><td colspan="6">Unassigned</td></tr>{% endfor %}</table>
+{% endblock %}

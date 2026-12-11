@@ -3,6 +3,8 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
+from packages.models import Package
+
 
 class Driver(models.Model):
     class Kind(models.TextChoices):
@@ -70,3 +72,33 @@ class Decision(models.Model):
 
     def __str__(self):
         return f"{self.driver or self.vehicle or self.pairing} — {self.get_outcome_display()}"
+
+
+class DirectTask(Package):
+    """The booking itself identifies its single direct task."""
+    class Meta:
+        proxy = True
+        verbose_name = "dispatch booking"
+        default_permissions = ()
+
+
+class Assignment(models.Model):
+    task = models.ForeignKey(DirectTask, related_name="assignments", on_delete=models.PROTECT)
+    pairing = models.ForeignKey(Pairing, on_delete=models.PROTECT)
+    dispatcher = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    version = models.PositiveIntegerField()
+    request_id = models.UUIDField()
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    ended_at = models.DateTimeField(null=True)
+    reason = models.CharField(max_length=300, blank=True)
+    pickup_latitude = models.DecimalField(max_digits=8, decimal_places=5, null=True)
+    pickup_longitude = models.DecimalField(max_digits=8, decimal_places=5, null=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=["task"], condition=models.Q(ended_at__isnull=True),
+                                    name="one_current_direct_assignment"),
+            models.UniqueConstraint(fields=["task", "version"], name="direct_assignment_version"),
+            models.UniqueConstraint(fields=["task", "request_id"], name="direct_assignment_request"),
+        ]
