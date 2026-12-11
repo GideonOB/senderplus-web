@@ -1,28 +1,60 @@
-# Driver mobile app — planned
+# Sender+ Driver
 
-Reserved for a separate Expo/React Native application for Android and iOS.
-There is no app manifest, dependency installation, or runnable driver UI yet.
-Initialize the Expo project here when driver implementation begins, with package
-name `@senderplus/driver-mobile` and its own app identifiers and release settings.
+Fleet drivers and independent partners use the same Android and iOS app.
+Supabase handles sign-in. Django resolves the existing account and checks
+driver, vehicle and pairing decisions on every status or vehicle-access request.
 
-The [driver app and dispatch plan](../../docs/driver-app-plan.md) describes
-the build order, operational rules and acceptance demonstrations for fleet
-drivers and vetted independent partners. Start each coding task with the
-[matching implementation prompt](../../docs/driver-app-prompts.md).
+## Run locally
 
-Planned responsibilities:
+From the repository root, use Node 22.12 or newer and run `npm ci`. Copy
+`apps/driver-mobile/.env.example` to `apps/driver-mobile/.env` and fill in the
+shared Django API origin, Supabase project URL and public publishable key.
+Enable the existing Django Supabase integration following the
+[authentication guide](../../docs/authentication.md). Use an API origin reachable
+from the phone or simulator. Staff and server credentials belong on the server.
 
-- Approved driver and vehicle access, availability, assigned deliveries and custody updates.
-- Nearby offers, reservable scheduled pickups and per-job partner earnings.
-- Fleet routes with ordered stops, parcel manifests and hub handovers.
-- Navigation using Google Maps and GhanaPostGPS address information, supplemented
-  by customer-confirmed pins, landmarks, and delivery instructions.
-- Delivery issue reporting, proof photos, and customer communication by text and
-  approximately 10–20-second voice messages in both directions.
-- Persisted assigned-job data and an offline outbox for status changes and media.
-  Display queued/sending/failed states; replay with idempotency and server-side
-  permission checks when connectivity returns.
+Run `npm run start -w @senderplus/driver-mobile` and open the project with a
+compatible Expo SDK 54 client or a local Android/iOS development build.
+Android and iOS use `com.senderplus.driver`. The SDK persists the session in
+native SecureStore. Reopening the app, returning to the foreground or tapping
+**Refresh access** checks Django again. An interrupted check offers a retry.
 
-Use the shared Django API. Device storage, GPS, recording, notification handling,
-and background behavior belong to this app. Do not import browser components,
-`localStorage`, or Vite environment code from `customer-web`.
+## Fictional approval and suspension demo
+
+1. Apply Django migrations. Sign in once as each of two confirmed Supabase test
+   users to establish their Django accounts. For an existing legacy account, use
+   the verified linking flow first. Preserve its existing customer role and bookings.
+2. In Django admin, a superuser adds the **driver** UserRole to each account.
+   Give a staff reviewer view/add permissions on Driver, Vehicle, Pairing and
+   Decision. Reviewers can add decisions independently of role administration.
+3. In Drivers, create one fleet record and one independent partner record.
+   Create fictional vehicles **Demo Fleet Van** and **Demo Partner Bike**, then
+   add one pairing between each driver and their own vehicle.
+4. Add three Approved decisions per driver. Select exactly one subject on each
+   decision (driver, vehicle or pairing), enter a fictional reason and choose
+   an effective time at or before now. Expiry is optional. Refresh both apps.
+   Each driver sees only the vehicle approved for their pairing.
+5. Add a Suspended decision for the fleet driver, effective now. Refresh both
+   existing sessions. The fleet driver sees suspension and the partner keeps
+   access. The admin decision list retains the reviewer, time and reason for
+   both fleet decisions. To demonstrate expiry, give a vehicle an approval
+   whose effective time and expiry have both passed.
+
+The newest effective decision for each subject wins. Equal effective times use
+the latest inserted decision. Expired decisions block access until another
+current approval takes effect. Intake and decision records are read-only after
+creation in admin. A new decision records each change of outcome.
+
+`GET /driver/status` returns the caller’s review, driver kind, access state and
+eligible vehicles. `GET /driver/vehicles/{id}/access` checks current authorization
+for one vehicle and returns 403 for an unavailable or foreign vehicle.
+Both endpoints use the Supabase bearer token after `POST /auth/session`.
+Manual assignment begins in Prompt 2.
+
+## Local checks
+
+Run `npm test -w @senderplus/driver-mobile` for API client tests and
+`npm run bundle -w @senderplus/driver-mobile` for local Android and iOS exports.
+The Django driver tests exercise fictional accounts, vehicle access and the
+admin review workflow. Hosted authentication and real-device SecureStore,
+foreground refresh and sign-out require separate verification.
