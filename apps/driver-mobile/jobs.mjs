@@ -39,12 +39,22 @@ export function jobCache(storage) {
   };
 }
 
-export function pickupDirections(pickup) {
-  const pin = pickup.pin;
+export function manualDirections(stop) {
+  return [
+    [stop.address, stop.area, stop.region, stop.campus, stop.hall].filter(Boolean).join(', ') || 'Address unavailable',
+    stop.entrance && 'Entrance · ' + stop.entrance,
+    stop.landmark && 'Landmark · ' + stop.landmark,
+    stop.gps && 'GhanaPostGPS · ' + stop.gps,
+    stop.instructions,
+  ].filter(Boolean);
+}
+
+export function stopDirections(stop) {
+  const pin = stop.pin;
   const coordinates = Array.isArray(pin) && pin.length === 2 && pin.every(Number.isFinite)
     && Math.abs(pin[0]) <= 90 && Math.abs(pin[1]) <= 180;
   const destination = coordinates ? pin.join(',')
-    : [pickup.address, pickup.area, pickup.region].filter(Boolean).join(', ');
+    : [stop.address, stop.area, stop.region].filter(Boolean).join(', ');
   return destination ? 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(destination) : null;
 }
 

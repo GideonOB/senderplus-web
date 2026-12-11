@@ -334,3 +334,85 @@ The booking owner's delivery page lists confirmed arrival, collection and
 handover times. Only that account can request `GET /deliveries/{tracking_id}/proof`.
 Grants use `MEDIA_SIGNED_TTL` (120 seconds by default). Booking photos keep
 their separate grant endpoint. Public tracking retains its five fields.
+
+## Directions and vehicle eligibility
+
+Install the backend requirements (including Shapely) and run
+`python manage.py migrate`. Migration `drivers.0004_route_reviews` adds
+vehicle limits, zone revisions and booking-specific route reviews. It leaves
+existing data unclassified. Older pickup pins are readable and prefill the
+first review. For rollback, keep the new tables for audit and pause new
+assignments until the eligibility checks are available again.
+
+### Staff workflow
+
+- Grant designated zone editors Django **view**, **add** and **change** on
+  Zone. Use the corresponding Vehicle limits permissions for fleet editors.
+  The dispatcher role allows booking review. It grants no zone editing rights.
+- In **Drivers → Zones**, enter a unique name, region, source and a simple
+  polygon as an array of `[latitude, longitude]` pairs. A blank restriction
+  marks service coverage. A selected vehicle type excludes that vehicle from
+  the polygon, including its edges and any road through it. Use separate
+  polygons for restricted road corridors. Each edit creates a revision
+  recording the editor and time. Only the latest revision by name applies.
+  Deactivate a rule by clearing Active on the latest version.
+- Live activation requires staff verification and source evidence. For
+  e-rickshaws, use the exact names **Trasacco Valley** and **East Legon**
+  in Greater Accra, **Hilltop** and **Ahenema Kokoben** in Ashanti. Missing
+  exclusion evidence for either endpoint's region requires review. All four
+  boundaries still need confirmation, especially the intended Hilltop area
+  and the extent of the Trasacco estate. Verify service areas and road
+  restrictions before pilot use.
+- In **Vehicle limits**, record type, weight capacity in kg, usable range in
+  km and permitted load classes as a JSON list such as `["ordinary","fragile"]`.
+  Supported classes are ordinary, fragile and special.
+- In **Dispatch bookings → Review directions and load**, enter confirmed
+  pins for both stops, entrance and landmark details, route length and
+  intermediate road points in travel order. Check road access only after
+  confirming the actual route, including both entrances. The route check
+  connects the supplied points with straight segments. Supply bends and
+  detours explicitly. Leave uncertain roads unchecked. Enter the load
+  class and a reason for the review. Record measured total weight if
+  unknown. For dimensions, handling, large or uncertain packages and
+  clarification cases, confirm physical fit for the specific vehicle.
+- Dispatch sees **Eligible**, **Review** or **Blocked** with the reason.
+  Only eligible choices can be assigned. Django checks again on reassignment
+  and collection. The dispatch list recomputes current vehicle warnings on
+  refresh, including after pickup. A new restriction preserves custody.
+  After a wrong-address report, save a corrected review and select Retry.
+  Review history records the actor, time and pins separately from the
+  customer's original addresses, GhanaPostGPS codes and instructions.
+
+### Local demonstration
+
+On an isolated development database use `DEBUG=true` and
+`DRIVER_TEST_ZONES=true` and run `python manage.py loaddata test_zones`
+once. This mode evaluates only synthetic polygons. Live mode ignores
+fixtures. The coordinates below are arbitrary test data.
+
+1. Book one small 3 kg parcel. Configure approved van and e-rickshaw
+   pairings with ordinary loads, 100 kg capacity and 90 km usable range.
+2. Review pickup `[5.51,-0.19]`, delivery `[5.535,-0.165]`, 12 km,
+   ordinary load and checked roads. Enter an entrance and landmark. The
+   e-rickshaw is blocked by the Trasacco Valley test square. The van can
+   be assigned. Swap the pins to check the reverse direction.
+3. Move delivery to `[5.51,-0.12]`. Both endpoints now clear the test
+   exclusion. For a road crossing use waypoints `[[5.51,-0.14],[5.565,-0.135]]`
+   and 25 km. This crosses the East Legon test polygon. Clear a confirmed
+   pin or leave access unchecked to see Review.
+4. Open Job details, check both Maps destinations, report Wrong address,
+   correct the entrance in dispatch and retry. Confirm the original booking
+   address is still visible beside the corrected entrance.
+
+### GhanaPostGPS lookup evaluation
+
+The [community wrapper](https://github.com/jayluxferro/GhanaPostGPS-REST-API)
+documents address and reverse lookups, a Kumasi example, missing results
+and sample clients with unbounded timeouts. Its published examples establish
+neither service availability nor reliable regional and entrance coverage.
+GitHub reported no repository license. Permission to use the underlying
+service for Sender+ and to transmit customer location data is pending.
+The app uses manual confirmation. Staff can enter estimates separately.
+Only confirmed pins drive navigation and polygon checks. Any future approved
+lookup needs a server-side adapter, bounded timeout and field validation
+in both regions.

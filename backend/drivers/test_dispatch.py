@@ -19,7 +19,7 @@ from packages.models import Package, GENERAL_STATUS_ORDER, DOORSTEP_STATUS_ORDER
 from packages.test_bookings import post
 from packages.test_general_bookings import GENERAL
 from .dispatch import assign, before_pickup
-from .models import Assignment, Decision, Driver, Pairing, Vehicle
+from .models import Assignment, Decision, Driver, Pairing, Vehicle, RouteReview, Zone, VehicleLimits
 
 User = get_user_model()
 
@@ -35,10 +35,20 @@ def approved(kind, reviewer):
     UserRole.objects.create(user=user, role="driver")
     driver = Driver.objects.create(user=user, kind=kind)
     vehicle = Vehicle.objects.create(label=kind + " van")
+    VehicleLimits.objects.create(vehicle=vehicle, kind="van", capacity_kg=100, usable_km=90,
+                                 permitted_loads=["ordinary"])
     pair = Pairing.objects.create(driver=driver, vehicle=vehicle)
     for subject in ({"driver": driver}, {"vehicle": vehicle}, {"pairing": pair}):
         Decision.objects.create(**subject, outcome="approved", reviewer=reviewer, reason="Fixture approval")
     return pair
+
+
+def reviewed(task, actor):
+    Zone.objects.get_or_create(name="Fixture area", region="Greater Accra", source="Test database",
+                               active=True, verified=True, boundary=[[5,-1],[6,-1],[6,0],[5,0]])
+    return RouteReview.objects.create(task=task, reviewer=actor, pickup_pin=[5.55555, -0.12345],
+                                      delivery_pin=[5.60, -0.15], distance_km=12, roads_checked=True,
+                                      load_class="ordinary", notes="Verified test route")
 
 
 class HandoffTests(TestCase):
@@ -50,10 +60,11 @@ class HandoffTests(TestCase):
         self.api = APIClient()
         self.api.force_authenticate(self.customer)
         receipt = post(self.api, uuid4(), GENERAL | {
-            "pickup_gps": "GA-123-4567", "pickup_instructions": "Meet at the blue gate",
+            "weight_known": "true", "weight": "2", "pickup_gps": "GA-123-4567", "pickup_instructions": "Meet at the blue gate",
         })
         self.assertEqual(receipt.status_code, 200, receipt.data)
         self.task = Package.objects.get(tracking_id=receipt.data["tracking_id"])
+        reviewed(self.task, self.dispatcher)
         self.url = reverse("admin:drivers_directtask_change", args=[self.task.pk])
         self.client.force_login(self.dispatcher)
 
@@ -77,7 +88,6 @@ class HandoffTests(TestCase):
         self.api.force_authenticate(self.b.driver.user)
         self.assertEqual(self.api.get(path).status_code, 404)
         replacement = self.form(self.b, 1, "Fleet shift ended")
-        replacement.update(pickup_latitude="5.55555", pickup_longitude="-0.12345")
         self.assertRedirects(self.client.post(self.url, replacement), self.url)
         self.assertRedirects(self.client.post(self.url, form), self.url)
         self.assertContains(self.client.post(self.url, form | {"reason": "changed"}), "identifier was already used")
@@ -157,7 +167,8 @@ class CompetingAssignments(TransactionTestCase):
     def compete(self, replacing):
         one, two = dispatcher("one"), dispatcher("two")
         a, b = approved("fleet", one), approved("partner", one)
-        task = Package.objects.create()
+        task = Package.objects.create(weight=2, weight_known=True, packed_size="small", parcel_count=1)
+        reviewed(task, one)
         if replacing:
             assign(task.pk, one, a.pk, 0, uuid4())
         version = int(replacing)

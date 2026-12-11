@@ -24,7 +24,7 @@ from packages.test_general_bookings import GENERAL
 from .custody import record
 from .dispatch import assign
 from .models import Assignment, CustodyEvent, Decision
-from .test_dispatch import User, approved, dispatcher
+from .test_dispatch import User, approved, dispatcher, reviewed
 
 
 class CustodyTests(TestCase):
@@ -35,8 +35,9 @@ class CustodyTests(TestCase):
         self.owner = User.objects.create_user("buyer")
         self.api = APIClient()
         self.api.force_authenticate(self.owner)
-        tracking = post(self.api, uuid4(), GENERAL).data["tracking_id"]
+        tracking = post(self.api, uuid4(), GENERAL | {"weight_known": "true", "weight": "2"}).data["tracking_id"]
         self.task = Package.objects.get(tracking_id=tracking)
+        reviewed(self.task, self.staff)
         self.path = f"/deliveries/{tracking}"
         self.row = assign(self.task.pk, self.staff, self.a.pk, 0, uuid4())
         self.url = f"/driver/jobs/{self.row.pk}/actions"
@@ -138,7 +139,9 @@ class CustodyTests(TestCase):
             ("bus_to_campus", "waiting_bus", "en_route_campus", "delivered"),
             ("doorstep", "awaiting_pickup", "out_for_delivery", "doorstep_delivered"),
         ]:
-            package = Package.objects.create(service=service, status=initial, booked_by=self.owner)
+            package = Package.objects.create(service=service, status=initial, booked_by=self.owner,
+                                             weight_known=True, weight=2, packed_size="small", parcel_count=1)
+            reviewed(package, self.staff)
             self.row = assign(package.pk, self.staff, self.a.pk, 0, uuid4())
             self.url = f"/driver/jobs/{self.row.pk}/actions"
             self.assertEqual(self.send(self.payload("arrive")).data["status"], initial)
@@ -152,7 +155,8 @@ class CollectionRace(TransactionTestCase):
     def test_collection_or_reassignment(self):
         staff = dispatcher("dispatch")
         a, b = approved("fleet", staff), approved("partner", staff)
-        task = Package.objects.create()
+        task = Package.objects.create(weight=2, weight_known=True, packed_size="small", parcel_count=1)
+        reviewed(task, staff)
         row = assign(task.pk, staff, a.pk, 0, uuid4())
         arrival = record(row, a.driver.user, action="arrive", revision=0, version=1, request_id=uuid4())
         barrier = Barrier(2)

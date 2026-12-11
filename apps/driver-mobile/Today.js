@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { randomUUID } from 'expo-crypto';
 import { recover, sendAction } from './actions.mjs';
 import storage from 'expo-sqlite/kv-store';
-import { getJobData, jobCache, pickupDirections } from './jobs.mjs';
+import { getJobData, jobCache, manualDirections, stopDirections } from './jobs.mjs';
 
 export const summaries = jobCache(storage);
 const api = process.env.EXPO_PUBLIC_API_BASE_URL;
@@ -14,13 +14,17 @@ const styles = StyleSheet.create({
 });
 
 function Stop({ title, stop }) {
-  const location = [stop.address, stop.area, stop.region, stop.campus, stop.hall].filter(Boolean).join(', ');
+  const [mapError, setMapError] = useState(false);
+  const url = stopDirections(stop);
   return <View style={styles.panel}>
-    <Text style={styles.heading}>{title}</Text><Text>{location || 'Address unavailable'}</Text>
-    {!!stop.gps && <Text>GhanaPostGPS · {stop.gps}</Text>}
+    <Text style={styles.heading}>{title}</Text>
+    {manualDirections(stop).map((line, index) => <Text key={index}>{line}</Text>)}
     {!!stop.pin && <Text>Confirmed pin · {stop.pin.join(', ')}</Text>}
     <Text>{[stop.contact, stop.phone].filter(Boolean).join(' · ') || 'Contact unavailable'}</Text>
-    {[stop.operator, stop.reference, stop.arrival, stop.instructions].filter(Boolean).map((line, i) => <Text key={i}>{line}</Text>)}
+    {[stop.operator, stop.reference, stop.arrival].filter(Boolean).map((line, i) => <Text key={i}>{line}</Text>)}
+    {url ? <Button title={'Navigate to ' + title.toLowerCase()} onPress={() =>
+      Linking.openURL(url).catch(() => setMapError(true))} /> : <Text>Map location unavailable</Text>}
+    {mapError && <Text>Could not open Google Maps. Use the directions above or report a wrong address.</Text>}
   </View>;
 }
 
@@ -33,6 +37,7 @@ function Actions({ job, submit, busy }) {
   if (!job.actions?.length) return <Text>Waiting for dispatch. Custody remains with the {job.custody}.</Text>;
   return <View style={styles.panel}>
     <Text>Custody · {job.custody}</Text>
+    {job.route_review_required && <Text>Contact dispatch before collecting this parcel.</Text>}
     {job.actions.filter(action => labels[action]).map(action =>
       <Button key={action} disabled={busy} title={labels[action]} onPress={() => submit(action)} />)}
     {job.actions.includes('deliver') && <Text>Choose one delivery photo to confirm handover.</Text>}
@@ -46,7 +51,6 @@ export default function Today({ session, response, refresh }) {
   const [snapshot, setSnapshot] = useState(null);
   const [selected, select] = useState(null);
   const [result, setResult] = useState(null);
-  const [mapError, setMapError] = useState('');
   const account = session.accountId;
   const pendingPrefix = 'delivery-receipt-' + account + '-';
   const [busy, setBusy] = useState(false);
@@ -159,7 +163,6 @@ export default function Today({ session, response, refresh }) {
   const offline = response?.error || latest?.error;
   const detail = latest?.detail;
   if (detail) {
-    const url = pickupDirections(detail.pickup);
     return <View style={styles.panel}>
       <Button title="Back to Today" onPress={() => select(null)} />
       <Text style={styles.title}>Job details</Text><Text selectable>{detail.tracking}</Text>
@@ -170,9 +173,6 @@ export default function Today({ session, response, refresh }) {
       {retry?.id === detail.id && retry.input.revision === detail.revision &&
         <Button disabled={busy} title="Retry confirmation" onPress={() => submit(detail, retry.input.action, null, retry.input)} />}
       <Stop title="Pickup" stop={detail.pickup} />
-      {url ? <Button title="Navigate to pickup" onPress={() => Linking.openURL(url).catch(() => setMapError('Could not open Google Maps. Use the pickup address above.'))} />
-        : <Text>Pickup directions unavailable</Text>}
-      {!!mapError && <Text>{mapError}</Text>}
       <Stop title="Delivery" stop={detail.delivery} />
     </View>;
   }
@@ -185,7 +185,7 @@ export default function Today({ session, response, refresh }) {
         {snapshot.jobs.map(job => <Text key={job.id}>{job.tracking}</Text>)}
       </>}
     </> : !latest ? <Text>Loading assignments…</Text> : latest.jobs.length ? latest.jobs.map(job =>
-      <Button key={job.id} title={job.tracking} onPress={() => { setMapError(''); setNotice(''); select(job.id); }} />)
+      <Button key={job.id} title={job.tracking} onPress={() => { setNotice(''); select(job.id); }} />)
       : <Text>No current assignments.</Text>}
   </View>;
 }

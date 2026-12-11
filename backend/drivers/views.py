@@ -72,20 +72,33 @@ class JobDetail(DriverStatus):
     def get(self, request, assignment_id):
         row = get_object_or_404(current_jobs(request.user), pk=assignment_id)
         booking = row.task
+        review = booking.route_reviews.order_by("-pk").first()
+
+        state = progress(row)
+        if "collect" in state["actions"] and assess(booking, row.pairing.vehicle, review).state != "Eligible":
+            state["actions"].remove("collect")
+            state["route_review_required"] = True
+
+        def directions(stop):
+            if review:
+                return {field: getattr(review, f"{stop}_{field}") for field in ("entrance", "landmark", "pin")}
+            if stop == "pickup" and row.pickup_latitude is not None and row.pickup_longitude is not None:
+                return {"pin": [float(row.pickup_latitude), float(row.pickup_longitude)]}
+            return {"pin": None}
+
         return Response({
-            **job_summary(row), **progress(row), "parcel": booking.package_name, "description": booking.description,
+            **job_summary(row), **state, "parcel": booking.package_name, "description": booking.description,
             "handling": booking.handling, "vehicle": row.pairing.vehicle.label,
             "pickup": {"address": booking.sender_address, "area": booking.pickup_area, "region": booking.pickup_region,
                        "gps": booking.pickup_gps, "instructions": booking.pickup_instructions,
                        "contact": booking.sender_name, "phone": booking.sender_phone,
                        "operator": booking.transport_operator, "reference": booking.parcel_reference,
                        "arrival": booking.expected_arrival,
-                       "pin": [float(row.pickup_latitude), float(row.pickup_longitude)]
-                       if row.pickup_latitude is not None and row.pickup_longitude is not None else None},
+                       **directions("pickup")},
             "delivery": {"address": booking.recipient_address, "area": booking.delivery_area,
                          "region": booking.delivery_region, "gps": booking.delivery_gps,
                          "instructions": booking.delivery_instructions, "contact": booking.recipient_name,
-                         "phone": booking.recipient_phone, "campus": booking.campus, "hall": booking.hall},
+                         "phone": booking.recipient_phone, "campus": booking.campus, "hall": booking.hall, **directions("delivery")},
         })
 
 

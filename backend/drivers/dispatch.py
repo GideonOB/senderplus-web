@@ -6,6 +6,7 @@ from accounts.models import UserRole
 from packages.models import Package, GENERAL_STATUS_ORDER, DOORSTEP_STATUS_ORDER, STATUS_ORDER
 from .eligibility import eligible_pairings
 from .models import Assignment, DirectTask
+from .routing import assess
 
 
 def can_dispatch(user):
@@ -24,13 +25,13 @@ def before_pickup(task):
 
 
 @transaction.atomic
-def assign(task_id, dispatcher, pairing_id, version, request_id, reason="", pickup_latitude=None, pickup_longitude=None):
+def assign(task_id, dispatcher, pairing_id, version, request_id, reason=""):
     if not can_dispatch(dispatcher):
         raise PermissionDenied
     # The booking exists even on first assignment. Status advancement locks this same row.
     task = DirectTask.objects.select_for_update().get(pk=task_id)
     payload = dict(pairing_id=pairing_id, dispatcher_id=dispatcher.pk, version=version + 1,
-                   reason=reason, pickup_latitude=pickup_latitude, pickup_longitude=pickup_longitude)
+                   reason=reason)
     previous = task.assignments.filter(request_id=request_id).first()
     if previous:
         if all(getattr(previous, key) == value for key, value in payload.items()):
@@ -41,8 +42,12 @@ def assign(task_id, dispatcher, pairing_id, version, request_id, reason="", pick
         raise ValidationError("Dispatch has changed. Reload the booking before assigning.")
     if not before_pickup(task):
         raise ValidationError("This booking is past the pre-pickup stage.")
-    if not eligible_pairings().filter(pk=pairing_id).exists():
+    pair = eligible_pairings().select_related("vehicle").filter(pk=pairing_id).first()
+    if not pair:
         raise ValidationError("This driver and vehicle are no longer eligible.")
+    decision = assess(task, pair.vehicle, task.route_reviews.order_by("-pk").first())
+    if decision.state != "Eligible":
+        raise ValidationError(str(decision))
     if current:
         if not reason.strip():
             raise ValidationError("Enter a reason for reassignment.")
