@@ -4,6 +4,16 @@
 {% if before_pickup %}
 <form method="post">{% csrf_token %}{{ form.as_p }}<input type="submit" value="Save assignment"></form>
 {% else %}<p>Dispatch is closed for this booking.</p>{{ form.non_field_errors }}{% endif %}
+{% if paused %}
+<h2>Problem reported</h2>
+<form method="post">{% csrf_token %}{{ response_form.as_p }}<input type="submit" value="Record next step"></form>
+{% endif %}
+{% if events %}
+<h2>Custody history</h2>
+<ul>{% for event in events %}
+<li>{{ event.recorded_at }} · Assignment {{ event.assignment.version }} · {{ event.actor }} · {{ event.action }} {{ event.reason }} · Custody: {{ event.custody }}</li>
+{% endfor %}</ul>
+{% endif %}
 <h2>Assignment history</h2>
 <table><tr><th>Version</th><th>Driver and vehicle</th><th>Dispatcher</th><th>Assigned</th><th>Ended</th><th>Reason</th></tr>
 {% for row in history %}<tr><td>{{ row.version }}</td><td>{{ row.pairing }}</td><td>{{ row.dispatcher }}</td><td>{{ row.assigned_at }}</td><td>{{ row.ended_at|default_if_none:"Current" }}</td><td>{{ row.reason }}</td></tr>

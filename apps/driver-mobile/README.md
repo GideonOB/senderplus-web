@@ -65,7 +65,7 @@ Manual refresh, foreground refresh and token rotation for that account fetch
 4. Before collection, reopen the same booking in admin, select the approved
    partner and vehicle, and give a reason. Refresh both apps. The fleet driver
    loses the job and the partner can now open it. Both assignments remain in
-   the admin history. Customer tracking advances through the usual parcel workflow.
+   the admin history. Driver custody events update customer tracking.
 
 Today includes unfinished assignments from earlier days. After an offline
 refresh the app labels the last successful sync. Its app-private SQLite cache
@@ -80,3 +80,13 @@ Run `npm test -w @senderplus/driver-mobile` for API client tests and
 The Django driver tests exercise fictional accounts, vehicle access and the
 admin review workflow. Hosted authentication and real-device SecureStore,
 foreground refresh and sign-out require separate verification.
+
+## Pickup and delivery demo
+
+After assignment, open the job and tap **Arrived at pickup**, then **Confirm
+collection**. To simulate a failed delivery choose **Report a problem → No
+answer**. In Django admin open the dispatch booking and record **Retry**.
+Refresh the phone, tap **Confirm delivery** and choose a fictional JPEG from
+the photo library. After confirmation, open **My deliveries** in the customer
+app, refresh the booking and expand **Delivery proof**. See the
+[custody and storage setup](../../docs/deliveries.md#direct-driver-custody-and-private-delivery-proof).

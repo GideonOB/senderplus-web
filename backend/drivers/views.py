@@ -2,16 +2,20 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.parsers import JSONParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import UserRole
 from accounts.supabase_auth import SupabaseAuthentication
-from packages.models import TERMINAL_STATUSES
+from packages.models import TERMINAL_STATUSES, PrivateMedia
+from packages.media_views import ParcelPhotoView, grant_photo
+from packages.photo_parser import BoundedPhotoParser
+from .custody import ActionInput, authorized_jobs, progress, record
 from .eligibility import current_state, eligible_pairings
-from .models import Assignment, Driver
+from .models import CustodyEvent, Driver
 
 
 def access_for(user):
@@ -52,9 +56,7 @@ class VehicleAccess(DriverStatus):
 
 
 def current_jobs(user):
-    return Assignment.objects.filter(
-        ended_at__isnull=True, pairing__in=eligible_pairings().filter(driver__user=user),
-    ).exclude(task__status__in=TERMINAL_STATUSES).select_related("task", "pairing__vehicle").order_by("assigned_at", "pk")
+    return authorized_jobs(user).exclude(task__status__in=TERMINAL_STATUSES).select_related("task", "pairing__vehicle").order_by("assigned_at", "pk")
 
 
 def job_summary(row):
@@ -71,7 +73,7 @@ class JobDetail(DriverStatus):
         row = get_object_or_404(current_jobs(request.user), pk=assignment_id)
         booking = row.task
         return Response({
-            **job_summary(row), "parcel": booking.package_name, "description": booking.description,
+            **job_summary(row), **progress(row), "parcel": booking.package_name, "description": booking.description,
             "handling": booking.handling, "vehicle": row.pairing.vehicle.label,
             "pickup": {"address": booking.sender_address, "area": booking.pickup_area, "region": booking.pickup_region,
                        "gps": booking.pickup_gps, "instructions": booking.pickup_instructions,
@@ -85,3 +87,41 @@ class JobDetail(DriverStatus):
                          "instructions": booking.delivery_instructions, "contact": booking.recipient_name,
                          "phone": booking.recipient_phone, "campus": booking.campus, "hall": booking.hall},
         })
+
+
+def receipt(event):
+    return Response({"id": event.pk, "action": event.action, "custody": event.custody,
+                     "status": event.status, "recorded_at": event.recorded_at})
+
+
+class JobAction(DriverStatus):
+    http_method_names = ["post", "options"]
+    parser_classes = [BoundedPhotoParser, JSONParser]
+
+    def post(self, request, assignment_id):
+        row = get_object_or_404(authorized_jobs(request.user), pk=assignment_id)
+        if not isinstance(request.data, dict) or set(request.data) - set(ActionInput().fields):
+            raise ValidationError("Unexpected job action field.")
+        if hasattr(request.data, "getlist") and any(len(request.data.getlist(k)) > 1 for k in request.data):
+            raise ValidationError("Submit one value per field.")
+        serializer = ActionInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return receipt(record(row, request.user, **serializer.validated_data))
+
+
+class ActionReceipt(DriverStatus):
+    def get(self, request, assignment_id, version, request_id):
+        event = get_object_or_404(
+            CustodyEvent, assignment__in=authorized_jobs(request.user), assignment_id=assignment_id,
+            assignment__version=version, actor=request.user, request_id=request_id,
+        )
+        return receipt(event)
+
+
+class ProofView(ParcelPhotoView):
+    def get(self, request, tracking_id):
+        event = get_object_or_404(
+            CustodyEvent.objects.select_related("private_photo"), assignment__task__booked_by=request.user,
+            assignment__task__tracking_id=tracking_id, action="deliver",
+        )
+        return grant_photo(event, request.user, PrivateMedia.Purpose.PROOF)

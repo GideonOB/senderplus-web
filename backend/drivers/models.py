@@ -102,3 +102,27 @@ class Assignment(models.Model):
             models.UniqueConstraint(fields=["task", "version"], name="direct_assignment_version"),
             models.UniqueConstraint(fields=["task", "request_id"], name="direct_assignment_request"),
         ]
+
+
+class CustodyEvent(models.Model):
+    assignment = models.ForeignKey(Assignment, related_name="events", on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    request_id = models.UUIDField()
+    previous_event = models.ForeignKey("self", null=True, on_delete=models.PROTECT)
+    action = models.CharField(max_length=20)
+    reason = models.CharField(max_length=40, blank=True)
+    previous_stage = models.CharField(max_length=20)
+    stage = models.CharField(max_length=20)
+    previous_status = models.CharField(max_length=50)
+    status = models.CharField(max_length=50)
+    custody = models.CharField(max_length=20)
+    device_time = models.DateTimeField(null=True)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    private_photo = models.OneToOneField("packages.PrivateMedia", null=True, on_delete=models.PROTECT)
+    photo_digest = models.CharField(max_length=64, blank=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=["assignment", "request_id"], name="unique_assignment_action"),
+        ]

@@ -845,3 +845,27 @@ test('a definitive storage failure keeps the editable booking and prevents dupli
   await page.getByRole('button', { name: 'Confirm and submit' }).click();
   await expect(page).toHaveURL('/deliveries/own12345');
 });
+
+test('private delivery shows confirmed milestones once and opens separate delivery proof', async ({ page, context }) => {
+  await mockServices(context);
+  const path = '/deliveries/own12345';
+  const milestones = ['arrive', 'collect', 'deliver'].map(action => ({ action, recorded_at: '2026-12-11T11:00:00Z' }));
+  await context.route(apiOrigin + path, route => route.fulfill({
+    headers: apiHeaders, json: { ...publicTracking, package_name: 'Books', milestones, photo_state: 'none' },
+  }));
+  const url = 'https://private-media.example.test/proof?grant=fixture';
+  await context.route(apiOrigin + path + '/proof', route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ headers: apiHeaders });
+    expect(route.request().headers().authorization).toMatch(/^Bearer /);
+    return route.fulfill({ headers: apiHeaders, json: { url } });
+  });
+  await context.route(url, route => route.fulfill({ contentType: 'image/gif', body: photoBytes }));
+  await signIn(page);
+  await page.goto(path);
+  const timeline = page.locator('section').filter({ hasText: 'Confirmed milestones' }).last();
+  await expect(timeline.locator('li')).toHaveCount(3);
+  await timeline.getByText('Delivery proof', { exact: true }).click();
+  const image = page.getByRole('img', { name: 'Delivery proof' });
+  await expect.poll(() => image.evaluate(element => element.naturalWidth)).toBeGreaterThan(0);
+  await expect(page.getByRole('img', { name: 'Uploaded package' })).toHaveCount(0);
+});

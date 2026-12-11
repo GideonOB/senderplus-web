@@ -293,3 +293,44 @@ Guests can still submit older-format bookings without photos. Attaching an
 image requires authentication. Multipart validation uses the limits exposed
 at `GET /media-policy`. Receipts contain stable tracking data only. See
 [Customer release](customer-release.md) for storage, email and cleanup operations.
+
+## Direct driver custody and private delivery proof
+
+Apply `packages.0009_alter_privatemedia_purpose` and `drivers.0003_custodyevent`
+with `python manage.py migrate`. These add the proof purpose and event history.
+For rollback preserve those records and pause dispatch writes. Reverting to
+older code can reopen legacy status controls and make proof eligible for
+old media cleanup logic.
+
+Use the existing private Supabase bucket and backend settings
+`SUPABASE_URL`, `SUPABASE_MEDIA_BUCKET` and `SUPABASE_STORAGE_SECRET_KEY`.
+Allow the server to upload, sign and clean up objects under `proof/`.
+Keep the bucket private. Test policy requires one validated handover image
+selected on the phone. Pilot evidence requirements and retention remain open.
+Django processes it through the booking image pipeline. A failed upload
+leaves custody intact and a pending record for normal media cleanup.
+
+| Direct action | General | Doorstep | Campus |
+| --- | --- | --- | --- |
+| Arrival | general_awaiting_pickup | awaiting_pickup | waiting_bus |
+| Collection | in_transit | out_for_delivery | en_route_campus |
+| Handover with proof | general_delivered | doorstep_delivered | delivered |
+
+Direct deliveries skip intermediate hub and routing steps. An existing
+assigned job already past pickup starts with driver custody. Earlier tracking
+codes stay readable. The legacy status endpoint and admin bulk action apply
+only to bookings outside driver dispatch.
+
+The driver sends the assignment version, last event revision, device time
+and a request UUID to `POST /driver/jobs/{assignment}/actions`. Retry with the
+same fields and photo bytes. The current eligible driver can recover a result
+through `GET /driver/jobs/{assignment}/actions/{version}/{uuid}` even after
+delivery. Dispatchers open **Drivers → Dispatch bookings** to see custody,
+failure reasons and the actor on each event. Retry reopens the last stage.
+Reschedule and recovery keep the job paused until dispatch selects retry.
+These decisions preserve the last confirmed physical custodian.
+
+The booking owner's delivery page lists confirmed arrival, collection and
+handover times. Only that account can request `GET /deliveries/{tracking_id}/proof`.
+Grants use `MEDIA_SIGNED_TTL` (120 seconds by default). Booking photos keep
+their separate grant endpoint. Public tracking retains its five fields.

@@ -7,10 +7,11 @@ from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
 
+from .custody import Conflict, STEPS, record
 from .dispatch import assign, before_pickup, can_dispatch
 from .eligibility import eligible_pairings
 
-from .models import Assignment, DirectTask, Decision, Driver, Pairing, Vehicle
+from .models import Assignment, CustodyEvent, Decision, DirectTask, Driver, Pairing, Vehicle
 
 
 @admin.register(Driver, Vehicle, Pairing)
@@ -33,6 +34,13 @@ class DecisionAdmin(IntakeAdmin):
     def save_model(self, request, obj, form, change):
         obj.reviewer = request.user
         super().save_model(request, obj, form, change)
+
+
+class ResponseForm(forms.Form):
+    action = forms.ChoiceField(choices=[(step, step.title()) for step in STEPS])
+    version = forms.IntegerField(widget=forms.HiddenInput)
+    revision = forms.IntegerField(widget=forms.HiddenInput)
+    request_id = forms.UUIDField(widget=forms.HiddenInput)
 
 
 class DispatchForm(forms.Form):
@@ -89,7 +97,20 @@ class DispatchAdmin(IntakeAdmin):
         history = list(task.assignments.select_related("pairing__driver__user", "pairing__vehicle", "dispatcher")
                        .order_by("-version"))
         current = history[0] if history else None
-        form = DispatchForm(request.POST if request.method == "POST" else None, initial={
+        events = CustodyEvent.objects.filter(assignment__task=task).select_related("actor", "assignment").order_by("-pk")
+        last = events.first()
+        paused = last and last.assignment == current and last.action in ("problem", "reschedule", "recovery")
+        responding = "action" in request.POST
+        response_form = ResponseForm(request.POST if responding else None, initial={
+            "version": current.version if current else 0, "revision": last.pk if last else 0, "request_id": uuid4(),
+        })
+        if current and response_form.is_valid():
+            try:
+                record(current, request.user, **response_form.cleaned_data)
+            except Conflict:
+                self.message_user(request, "This exception changed. Check the latest history.", level="error")
+            return redirect(request.path)
+        form = DispatchForm(request.POST if request.method == "POST" and not responding else None, initial={
             "version": current.version if current else 0, "request_id": uuid4(),
             "pickup_latitude": current.pickup_latitude if current else None,
             "pickup_longitude": current.pickup_longitude if current else None,
@@ -104,5 +125,6 @@ class DispatchAdmin(IntakeAdmin):
                 return redirect(request.path)
         return TemplateResponse(request, "admin/drivers/dispatch.html", {
             **self.admin_site.each_context(request), "title": f"Dispatch {task.tracking_id}", "task": task,
+            "events": events, "response_form": response_form, "paused": paused,
             "history": history, "form": form, "before_pickup": before_pickup(task),
         })
