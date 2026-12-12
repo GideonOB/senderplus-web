@@ -49,13 +49,46 @@ export function manualDirections(stop) {
   ].filter(Boolean);
 }
 
-export function stopDirections(stop) {
-  const pin = stop.pin;
-  const coordinates = Array.isArray(pin) && pin.length === 2 && pin.every(Number.isFinite)
+function validPin(pin) {
+  return Array.isArray(pin) && pin.length === 2 && pin.every(Number.isFinite)
     && Math.abs(pin[0]) <= 90 && Math.abs(pin[1]) <= 180;
-  const destination = coordinates ? pin.join(',')
+}
+
+export function stopDirections(stop) {
+  const destination = validPin(stop.pin) ? stop.pin.join(',')
     : [stop.address, stop.area, stop.region].filter(Boolean).join(', ');
   return destination ? 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(destination) : null;
+}
+
+export function reviewedDirections(job) {
+  const route = job.reviewed_route;
+  if (job.route_review_required || !route?.id || !Array.isArray(route.waypoints)) return null;
+  const points = [job.pickup?.pin, ...route.waypoints, job.delivery?.pin];
+  if (!points.every(validPin)) return null;
+
+  // Maps URLs support three intermediate stops in mobile browsers. The
+  // destination of each section is the origin of the next one.
+  const sections = [];
+  const edgesPerSection = 4;
+  for (let i = 0; i < points.length - 1; i += edgesPerSection) {
+    const end = Math.min(i + edgesPerSection, points.length - 1);
+    const via = points.slice(i + 1, end).map(pin => pin.join(',')).join('|');
+    const url = 'https://www.google.com/maps/dir/?api=1&travelmode=driving'
+      + '&origin=' + encodeURIComponent(points[i].join(','))
+      + '&destination=' + encodeURIComponent(points[end].join(','))
+      + (via ? '&waypoints=' + encodeURIComponent(via) : '');
+    sections.push({ url, start: i, end });
+  }
+  return { points, sections };
+}
+
+// A detail screen can stay open while dispatch changes the route or vehicle.
+// Review IDs are immutable. An ineligible route has no ID on the fresh read.
+export async function routeIsCurrent(base, token, job, signal, request = fetch) {
+  const { data } = await getJobData(base, token, job.id, signal, request);
+  return data?.id === job.id && data.version === job.version && data.revision === job.revision
+    && !!data.reviewed_route && data.reviewed_route.id === job.reviewed_route?.id
+    && !data.route_review_required;
 }
 
 export async function getJobData(base, token, id, signal, request = fetch) {

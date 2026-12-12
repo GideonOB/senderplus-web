@@ -16,6 +16,7 @@ from packages.photo_parser import BoundedPhotoParser
 from .custody import ActionInput, authorized_jobs, progress, record
 from .eligibility import current_state, eligible_pairings
 from .models import CustodyEvent, Driver
+from .routing import assess
 
 
 def access_for(user):
@@ -75,9 +76,15 @@ class JobDetail(DriverStatus):
         review = booking.route_reviews.order_by("-pk").first()
 
         state = progress(row)
-        if "collect" in state["actions"] and assess(booking, row.pairing.vehicle, review).state != "Eligible":
-            state["actions"].remove("collect")
+        # A road can close even after pickup. Keep custody and manual directions
+        # available, but only offer navigation for the currently eligible route.
+        if assess(booking, row.pairing.vehicle, review).state == "Eligible":
+            state["reviewed_route"] = {"id": review.pk, "waypoints": review.waypoints}
+        else:
+            state["reviewed_route"] = None
             state["route_review_required"] = True
+            if "collect" in state["actions"]:
+                state["actions"].remove("collect")
 
         def directions(stop):
             if review:

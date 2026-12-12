@@ -369,7 +369,9 @@ assignments until the eligibility checks are available again.
 - In **Dispatch bookings → Review directions and load**, enter confirmed
   pins for both stops, entrance and landmark details, route length and
   intermediate road points in travel order. Check road access only after
-  confirming the actual route, including both entrances. The route check
+  confirming the actual route, including both entrances. Each new review
+  starts with road access unchecked. Saving it unchecked pauses navigation
+  and collection until a dispatcher verifies the route again. The route check
   connects the supplied points with straight segments. Supply bends and
   detours explicitly. Leave uncertain roads unchecked. Enter the load
   class and a reason for the review. Record measured total weight if
@@ -380,8 +382,26 @@ assignments until the eligibility checks are available again.
   and collection. The dispatch list recomputes current vehicle warnings on
   refresh, including after pickup. A new restriction preserves custody.
   After a wrong-address report, save a corrected review and select Retry.
-  Review history records the actor, time and pins separately from the
+  Review history records the actor, time, road check, waypoints and pins separately from the
   customer's original addresses, GhanaPostGPS codes and instructions.
+
+### Driver navigation
+
+The current driver's `GET /driver/jobs/{id}` returns `reviewed_route` with
+the review ID and ordered waypoints when the vehicle remains eligible.
+The pickup and delivery pins in the same response are the endpoints.
+Otherwise the route is null and `route_review_required` is true. A new
+restriction after collection preserves the driver's custody and manual
+instructions. The app checks the latest assignment and review before
+opening each link. Deploy the API first and update the driver app before
+field use. Older builds still open destination-only links.
+
+The trip to pickup is separate. For delivery, the driver sees each point
+in order. Each [Maps link](https://developers.google.com/maps/documentation/urls/get-started#directions-action)
+includes the start, destination and up to three intermediate points for
+mobile browsers. Longer trips use consecutive sections with a shared
+endpoint. Maps can skip points or change roads between them. Compare the
+route before departure and stop safely to contact dispatch if it differs.
 
 ### Local demonstration
 
@@ -403,6 +423,11 @@ fixtures. The coordinates below are arbitrary test data.
 4. Open Job details, check both Maps destinations, report Wrong address,
    correct the entrance in dispatch and retry. Confirm the original booking
    address is still visible beside the corrected entrance.
+5. With the job open, change the waypoints in dispatch and save with road
+   access unchecked. Tapping the old navigation button should refresh the
+   job without opening Maps. Confirm the roads for the revised route, save
+   and refresh. On Android and iOS check a route with four intermediate
+   points and confirm that the second section starts at the fourth point.
 
 ### GhanaPostGPS lookup evaluation
 
