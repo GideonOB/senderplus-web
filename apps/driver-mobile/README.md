@@ -51,17 +51,22 @@ for one vehicle and returns 403 for an unavailable or foreign vehicle.
 Sign-in and cold session restoration establish the account through `POST /auth/session`.
 Manual refresh, foreground refresh and token rotation for that account fetch
 `GET /driver/status` directly with the current Supabase bearer token.
+
 ## Manual dispatch
 
 1. Book a fictional parcel in the customer app and copy the tracking reference.
 2. Sign into Django admin as an active staff account with the **dispatcher**
    business role (or a superuser). Open **Drivers → Dispatch bookings**, search
-   for the reference, and open the booking. Select the approved fleet driver
-   and vehicle. If dispatch has confirmed a pickup pin, enter both coordinates.
+   for the reference, and open the booking. Complete the [route and load
+   review](../../docs/deliveries.md#directions-and-vehicle-eligibility) and
+   select an eligible fleet driver and vehicle.
 3. Open **Today** as that driver and refresh. Tap the tracking reference to see
-   the job details. **Navigate to pickup** opens Google Maps with the confirmed
-   pin, or the recorded address, area and region. Check the original GhanaPostGPS
-   and landmark instructions on the detail screen.
+   the job details. **Navigate to pickup** and **Navigate to delivery**
+   open Google Maps with the corresponding confirmed pin or address and
+   locality. The GhanaPostGPS code, entrance, landmark and instructions
+   remain available on screen. Use **Report a problem → Wrong address**
+   for a correction. Dispatch can save a new review and record **Retry**.
+   Refresh the phone to see the corrected directions.
 4. Before collection, reopen the same booking in admin, select the approved
    partner and vehicle, and give a reason. Refresh both apps. The fleet driver
    loses the job and the partner can now open it. Both assignments remain in

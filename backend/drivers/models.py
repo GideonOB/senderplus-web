@@ -126,3 +126,90 @@ class CustodyEvent(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["assignment", "request_id"], name="unique_assignment_action"),
         ]
+
+
+VEHICLES = [(name, name.title()) for name in ("motorbike", "e-rickshaw", "car", "van", "truck")]
+LOADS = [(name, name.title()) for name in ("ordinary", "fragile", "special")]
+
+
+class VehicleLimits(models.Model):
+    class Meta:
+        verbose_name_plural = "vehicle limits"
+
+    vehicle = models.OneToOneField(Vehicle, on_delete=models.PROTECT, related_name="limits")
+    kind = models.CharField(max_length=20, choices=VEHICLES)
+    capacity_kg = models.DecimalField(max_digits=9, decimal_places=2)
+    usable_km = models.DecimalField(max_digits=8, decimal_places=2)
+    permitted_loads = models.JSONField(help_text='List of permitted classes, e.g. ["ordinary", "fragile", "special"]')
+
+    def clean(self):
+        loads = self.permitted_loads
+        if not isinstance(loads, list) or not loads or any(
+            not isinstance(value, str) or value not in dict(LOADS) for value in loads
+        ):
+            raise ValidationError("Select valid permitted load classes.")
+        if not self.capacity_kg or self.capacity_kg <= 0 or not self.usable_km or self.usable_km <= 0:
+            raise ValidationError("Capacity and range must be positive.")
+
+    def __str__(self):
+        return str(self.vehicle)
+
+
+class Zone(models.Model):
+    """Each change appends a complete revision under a stable name."""
+    name = models.CharField(max_length=100)
+    region = models.CharField(max_length=30, choices=[("Greater Accra", "Greater Accra"), ("Ashanti", "Ashanti")])
+    restriction = models.CharField(max_length=20, choices=VEHICLES, blank=True,
+                                   help_text="Leave blank for a service area. Select a vehicle to exclude it.")
+    boundary = models.JSONField(help_text="Polygon vertices as [[latitude, longitude], ...].")
+    source = models.CharField(max_length=300)
+    verified = models.BooleanField(default=False)
+    active = models.BooleanField(default=False)
+    fixture = models.BooleanField(default=False, editable=False)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, editable=False, null=True)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    def clean(self):
+        from .routing import validate_boundary
+        validate_boundary(self.boundary)
+        if self.active and not (self.verified and self.source.strip()):
+            raise ValidationError("Activation requires verified boundary evidence.")
+        if self.fixture and self.verified:
+            raise ValidationError("Test polygons cannot be verified.")
+
+    def __str__(self):
+        return self.name
+
+
+class RouteReview(models.Model):
+    task = models.ForeignKey(Package, on_delete=models.PROTECT, related_name="route_reviews")
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    pickup_pin = models.JSONField(null=True, blank=True)
+    delivery_pin = models.JSONField(null=True, blank=True)
+    pickup_estimate = models.JSONField(null=True, blank=True)
+    delivery_estimate = models.JSONField(null=True, blank=True)
+    pickup_entrance = models.CharField(max_length=200, blank=True)
+    delivery_entrance = models.CharField(max_length=200, blank=True)
+    pickup_landmark = models.CharField(max_length=200, blank=True)
+    delivery_landmark = models.CharField(max_length=200, blank=True)
+    waypoints = models.JSONField(blank=True, default=list, help_text="Ordered intermediate road points as [[latitude, longitude], ...].")
+    roads_checked = models.BooleanField(default=False, help_text="Confirm the route and access to both entrances.")
+    distance_km = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    load_class = models.CharField(max_length=20, choices=LOADS, blank=True)
+    measured_kg = models.DecimalField(max_digits=9, decimal_places=2, null=True, blank=True)
+    fit_vehicle = models.ForeignKey(Vehicle, on_delete=models.PROTECT, null=True, blank=True,
+                                    help_text="Vehicle checked for bulky loads, dimensions, handling and clarification.")
+    notes = models.CharField(max_length=500)
+
+    def clean(self):
+        from .routing import valid_point
+        for field in ("pickup_pin", "delivery_pin", "pickup_estimate", "delivery_estimate"):
+            point = getattr(self, field)
+            if point is not None and not valid_point(point):
+                raise ValidationError({field: "Enter [latitude, longitude]."})
+        if not isinstance(self.waypoints, list) or not all(map(valid_point, self.waypoints)):
+            raise ValidationError({"waypoints": "Enter a list of coordinate pairs."})
+        for value in (self.measured_kg, self.distance_km):
+            if value is not None and value <= 0:
+                raise ValidationError("Distance and weight must be positive.")

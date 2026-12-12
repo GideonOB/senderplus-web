@@ -1,6 +1,18 @@
 {% extends "admin/base_site.html" %}
 {% block content %}
 <p>{{ task.package_name }} · {{ task.get_status_display }}</p>
+<p>Pickup · {{ task.sender_address }} · {{ task.pickup_area }} · {{ task.pickup_gps }} · {{ task.pickup_instructions }}</p>
+<p>Delivery · {{ task.recipient_address }} · {{ task.delivery_area }} · {{ task.delivery_gps }} · {{ task.delivery_instructions }}</p>
+<p>Load · {{ task.weight|default_if_none:"Unknown" }} kg · {{ task.packed_size }} · {{ task.parcel_count }} pieces · {{ task.dimensions }} · {{ task.handling }} · Clarification required: {{ task.clarification_required|yesno:"Yes,No" }}</p>
+{% if assessment %}<p><strong>Current vehicle · {{ assessment }}</strong></p>{% endif %}
+<details><summary>Review directions and load</summary>
+<p>Use [latitude, longitude]. Only confirmed pins guide navigation. Verify road access again after a correction.</p>
+<form method="post">{% csrf_token %}{{ directions.as_p }}<input type="submit" name="directions" value="Save review"></form>
+</details>
+{{ directions.errors }}
+{% for review in reviews %}
+<p>{{ review.recorded_at }} · {{ review.reviewer }} · {{ review.notes }} · Pickup {{ review.pickup_pin }} {{ review.pickup_entrance }} {{ review.pickup_landmark }} · Delivery {{ review.delivery_pin }} {{ review.delivery_entrance }} {{ review.delivery_landmark }}</p>
+{% endfor %}
 {% if before_pickup %}
 <form method="post">{% csrf_token %}{{ form.as_p }}<input type="submit" value="Save assignment"></form>
 {% else %}<p>Dispatch is closed for this booking.</p>{{ form.non_field_errors }}{% endif %}
