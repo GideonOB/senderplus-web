@@ -103,3 +103,15 @@ Refresh the phone, tap **Confirm delivery** and choose a fictional JPEG from
 the photo library. After confirmation, open **My deliveries** in the customer
 app, refresh the booking and expand **Delivery proof**. See the
 [custody and storage setup](../../docs/deliveries.md#direct-driver-custody-and-private-delivery-proof).
+
+## Nearby offers for independent partners
+
+Choose an approved vehicle and tap **Go Online** to grant foreground location
+access. Keep Sender+ open for offers. Check GPS freshness and sync time before
+responding. **Go Offline** stops matching and allows vehicle changes. Current
+assignments remain in Today. A lost connection requires a server confirmation
+before travelling. Reopen the same account or retry sync to check the receipt.
+Fleet users continue to receive staff assignments.
+
+See [Nearby offers](../../docs/nearby-offers.md) for the test accounts,
+processor, policy settings, admin walkthrough and release checks.

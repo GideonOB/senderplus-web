@@ -5,6 +5,10 @@
     "version": "0.1.0",
     "ios": { "bundleIdentifier": "com.senderplus.driver" },
     "android": { "package": "com.senderplus.driver" },
-    "plugins": ["expo-secure-store"]
+    "plugins": [
+      "expo-secure-store",
+      ["expo-location", { "locationAlwaysPermission": false, "locationAlwaysAndWhenInUsePermission": false,
+        "locationWhenInUsePermission": "Sender+ uses your location while online to match you with nearby pickups." }]
+    ]
   }
 }

@@ -213,3 +213,89 @@ class RouteReview(models.Model):
         for value in (self.measured_kg, self.distance_km):
             if value is not None and value <= 0:
                 raise ValidationError("Distance and weight must be positive.")
+
+
+class Availability(models.Model):
+    """One replaceable foreground fix. Never copy coordinates into offer history."""
+    driver = models.OneToOneField(Driver, on_delete=models.CASCADE)
+    pairing = models.ForeignKey(Pairing, on_delete=models.PROTECT)
+    session = models.UUIDField()
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    accuracy = models.FloatField()
+    captured_at = models.DateTimeField(db_index=True)
+    received_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        default_permissions = ()
+        verbose_name_plural = "partner availability"
+
+
+class DispatchMode(models.Model):
+    zone_name = models.CharField(max_length=100, unique=True)
+    shared = models.BooleanField(default=False)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, editable=False)
+    changed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        default_permissions = ()
+
+    def __str__(self):
+        return self.zone_name
+
+
+class OfferRound(models.Model):
+    task = models.ForeignKey(DirectTask, related_name="rounds", on_delete=models.PROTECT)
+    review = models.ForeignKey(RouteReview, on_delete=models.PROTECT)
+    dispatcher = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    released_at = models.DateTimeField(auto_now_add=True)
+    zone_name = models.CharField(max_length=100)
+    shared = models.BooleanField()
+    fingerprint = models.CharField(max_length=64)
+    fee = models.DecimalField(max_digits=10, decimal_places=2)
+    percent = models.DecimalField(max_digits=5, decimal_places=2)
+    earnings = models.DecimalField(max_digits=10, decimal_places=2)
+    currency = models.CharField(max_length=3, default="GHS")
+    policy = models.CharField(max_length=40, default="pilot-test-fee-v1")
+    batches = models.PositiveSmallIntegerField(default=0)
+    next_check = models.DateTimeField(null=True, db_index=True)
+    state = models.CharField(max_length=20, default="open")
+    exclusions = models.JSONField(default=list)
+    reason = models.CharField(max_length=200, blank=True)
+    closed_at = models.DateTimeField(null=True)
+    closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", on_delete=models.PROTECT, null=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=["task"], condition=models.Q(state="open"), name="one_open_round"),
+        ]
+
+
+class Offer(models.Model):
+    round = models.ForeignKey(OfferRound, related_name="offers", on_delete=models.PROTECT)
+    driver = models.ForeignKey(Driver, on_delete=models.PROTECT)
+    pairing = models.ForeignKey(Pairing, on_delete=models.PROTECT)
+    session = models.UUIDField()
+    batch = models.PositiveSmallIntegerField()
+    recipients = models.PositiveSmallIntegerField()
+    sent_at = models.DateTimeField(auto_now_add=True)
+    deadline = models.DateTimeField(db_index=True)
+    outcome = models.CharField(max_length=16, default="pending")
+    resolved_at = models.DateTimeField(null=True)
+    request_id = models.UUIDField(null=True)
+    assignment = models.OneToOneField(Assignment, on_delete=models.PROTECT, null=True)
+    reason = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        default_permissions = ()
+        indexes = [
+            models.Index(fields=["driver", "outcome", "deadline"], name="driver_inbox"),
+            models.Index(fields=["driver", "-resolved_at"], name="driver_recent_outcomes"),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=["round", "driver"], name="once_per_round"),
+            models.UniqueConstraint(fields=["round"], condition=models.Q(outcome="accepted"), name="one_offer_winner"),
+            models.UniqueConstraint(fields=["driver", "request_id"], name="driver_response_id"),
+            models.CheckConstraint(condition=models.Q(recipients__range=(1, 5)), name="offer_batch_size"),
+        ]
