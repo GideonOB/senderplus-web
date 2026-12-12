@@ -1,31 +1,95 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button, Linking, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { randomUUID } from 'expo-crypto';
 import { recover, sendAction } from './actions.mjs';
 import storage from 'expo-sqlite/kv-store';
-import { getJobData, jobCache, manualDirections, stopDirections } from './jobs.mjs';
+import { getJobData, jobCache, manualDirections, reviewedDirections, routeIsCurrent, stopDirections } from './jobs.mjs';
 
 export const summaries = jobCache(storage);
 const api = process.env.EXPO_PUBLIC_API_BASE_URL;
 const styles = StyleSheet.create({
   panel: { gap: 12, paddingVertical: 12 }, title: { fontSize: 24, fontWeight: '700' },
   heading: { fontSize: 18, fontWeight: '600' },
+  warning: { color: '#663c00', backgroundColor: '#fff2ce', padding: 12, fontSize: 16, lineHeight: 22 },
+  section: { backgroundColor: '#e0f1ef', borderRadius: 12, padding: 14, gap: 10 },
 });
 
 function Stop({ title, stop }) {
-  const [mapError, setMapError] = useState(false);
-  const url = stopDirections(stop);
   return <View style={styles.panel}>
     <Text style={styles.heading}>{title}</Text>
     {manualDirections(stop).map((line, index) => <Text key={index}>{line}</Text>)}
-    {!!stop.pin && <Text>Confirmed pin · {stop.pin.join(', ')}</Text>}
+    {Array.isArray(stop.pin) && <Text>Confirmed pin · {stop.pin.join(', ')}</Text>}
     <Text>{[stop.contact, stop.phone].filter(Boolean).join(' · ') || 'Contact unavailable'}</Text>
     {[stop.operator, stop.reference, stop.arrival].filter(Boolean).map((line, i) => <Text key={i}>{line}</Text>)}
-    {url ? <Button title={'Navigate to ' + title.toLowerCase()} onPress={() =>
-      Linking.openURL(url).catch(() => setMapError(true))} /> : <Text>Map location unavailable</Text>}
-    {mapError && <Text>Could not open Google Maps. Use the directions above or report a wrong address.</Text>}
   </View>;
+}
+
+function Directions({ job, token, onChange }) {
+  const route = reviewedDirections(job);
+  const pending = useRef(null);
+  const [checking, setChecking] = useState('');
+  const [error, setError] = useState(null);
+  useEffect(() => () => {
+    pending.current?.abort();
+    pending.current = null;
+  }, [job, token]);
+
+  async function open(url) {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    const timer = setTimeout(() => controller.abort(), 10000);
+    setChecking(url);
+    setError(null);
+    let message = 'Could not check the route. Retry or contact dispatch before travelling.';
+    try {
+      const current = await routeIsCurrent(api, token, job, controller.signal);
+      if (pending.current !== controller) return;
+      if (controller.signal.aborted) throw new Error('Timed out');
+      if (!current) return onChange();
+      message = 'Could not open Google Maps. Check the route with dispatch.';
+      await Linking.openURL(url);
+    } catch {
+      if (pending.current === controller) setError({ url, message });
+    } finally {
+      clearTimeout(timer);
+      if (pending.current === controller) {
+        pending.current = null;
+        setChecking('');
+      }
+    }
+  }
+
+  function mapButton(title, url) {
+    return <>
+      <Button title={checking === url ? 'Checking route…' : title} disabled={!!checking} onPress={() => open(url)} />
+      {error?.url === url && <Text accessibilityRole="alert" style={styles.warning}>{error.message}</Text>}
+    </>;
+  }
+
+  return <>
+    {!route && <Text style={styles.warning}>Route needs review. Contact dispatch before travelling or collecting the parcel.</Text>}
+    <Stop title="Pickup" stop={job.pickup} />
+    {route && mapButton('Navigate to pickup', stopDirections(job.pickup))}
+    <Stop title="Delivery" stop={job.delivery} />
+    {route && <>
+      <Text style={styles.heading}>Route checked by dispatch</Text>
+      <Text style={styles.warning}>Check the stops and roads in Maps before leaving. If Maps skips a stop or changes the route, stop safely and contact dispatch.</Text>
+      {route.sections.map(({ url, start, end }, index) => {
+        const part = 'Section ' + (index + 1) + ' of ' + route.sections.length;
+        return <View key={start} style={styles.section}>
+          {route.sections.length > 1 && <Text style={styles.heading}>{part}</Text>}
+          {route.points.slice(start, end + 1).map((pin, offset) => {
+            const i = start + offset;
+            const label = i === 0 ? 'Pickup' : i === route.points.length - 1 ? 'Delivery' : 'Point ' + i;
+            return <Text selectable key={i}>{label} · {pin.join(', ')}</Text>;
+          })}
+          {mapButton(route.sections.length === 1 ? 'Navigate to delivery' : 'Open ' + part.toLowerCase(), url)}
+        </View>;
+      })}
+    </>}
+  </>;
 }
 
 const labels = { arrive: 'Arrived at pickup', collect: 'Confirm collection', deliver: 'Confirm delivery' };
@@ -37,7 +101,6 @@ function Actions({ job, submit, busy }) {
   if (!job.actions?.length) return <Text>Waiting for dispatch. Custody remains with the {job.custody}.</Text>;
   return <View style={styles.panel}>
     <Text>Custody · {job.custody}</Text>
-    {job.route_review_required && <Text>Contact dispatch before collecting this parcel.</Text>}
     {job.actions.filter(action => labels[action]).map(action =>
       <Button key={action} disabled={busy} title={labels[action]} onPress={() => submit(action)} />)}
     {job.actions.includes('deliver') && <Text>Choose one delivery photo to confirm handover.</Text>}
@@ -172,8 +235,10 @@ export default function Today({ session, response, refresh }) {
       <Actions key={detail.revision} job={detail} busy={busy} submit={(action, reason) => submit(detail, action, reason)} />
       {retry?.id === detail.id && retry.input.revision === detail.revision &&
         <Button disabled={busy} title="Retry confirmation" onPress={() => submit(detail, retry.input.action, null, retry.input)} />}
-      <Stop title="Pickup" stop={detail.pickup} />
-      <Stop title="Delivery" stop={detail.delivery} />
+      <Directions job={detail} token={session.token} onChange={() => {
+        setNotice('This job changed. Check the latest directions before travelling.');
+        refresh();
+      }} />
     </View>;
   }
   return <View style={styles.panel}><Text style={styles.title}>Today</Text>

@@ -73,6 +73,9 @@ class DirectionsForm(forms.ModelForm):
         model = RouteReview
         exclude = ("task", "reviewer")
         widgets = {name: forms.TextInput for name in ("pickup_pin", "delivery_pin", "pickup_estimate", "delivery_estimate")}
+        widgets["roads_checked"] = forms.CheckboxInput(attrs={"autocomplete": "off"})
+        help_texts = {"roads_checked": "Check the roads, ordered waypoints and both entrances for this revision. "
+                                       "Leave unchecked to save for review and pause navigation and collection."}
 
 
 @admin.register(VehicleLimits)
@@ -191,6 +194,8 @@ class DispatchAdmin(IntakeAdmin):
         correcting = "directions" in request.POST
         initial = model_to_dict(review) if review else {}
         initial["previous"] = review.pk if review else 0
+        # Reuse the recorded points, never the previous dispatcher's attestation.
+        initial["roads_checked"] = False
         if not review and current and current.pickup_latitude is not None and current.pickup_longitude is not None:
             initial["pickup_pin"] = [float(current.pickup_latitude), float(current.pickup_longitude)]
         directions = DirectionsForm(request.POST if correcting else None, initial=initial)

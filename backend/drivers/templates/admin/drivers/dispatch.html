@@ -5,13 +5,21 @@
 <p>Delivery · {{ task.recipient_address }} · {{ task.delivery_area }} · {{ task.delivery_gps }} · {{ task.delivery_instructions }}</p>
 <p>Load · {{ task.weight|default_if_none:"Unknown" }} kg · {{ task.packed_size }} · {{ task.parcel_count }} pieces · {{ task.dimensions }} · {{ task.handling }} · Clarification required: {{ task.clarification_required|yesno:"Yes,No" }}</p>
 {% if assessment %}<p><strong>Current vehicle · {{ assessment }}</strong></p>{% endif %}
-<details><summary>Review directions and load</summary>
+<details{% if directions.errors %} open{% endif %}><summary>Review directions and load</summary>
 <p>Use [latitude, longitude]. Only confirmed pins guide navigation. Verify road access again after a correction.</p>
-<form method="post">{% csrf_token %}{{ directions.as_p }}<input type="submit" name="directions" value="Save review"></form>
+<form id="directions" method="post">{% csrf_token %}{{ directions.as_p }}<input type="submit" name="directions" value="Save review"></form>
+<script>
+  // A dispatcher may tick the box and then correct a point before submitting.
+  document.getElementById('directions').addEventListener('input', function (event) {
+    if (['pickup_pin', 'delivery_pin', 'pickup_entrance', 'delivery_entrance', 'waypoints'].includes(event.target.name)) {
+      this.elements.roads_checked.checked = false;
+    }
+  });
+</script>
 </details>
-{{ directions.errors }}
 {% for review in reviews %}
 <p>{{ review.recorded_at }} · {{ review.reviewer }} · {{ review.notes }} · Pickup {{ review.pickup_pin }} {{ review.pickup_entrance }} {{ review.pickup_landmark }} · Delivery {{ review.delivery_pin }} {{ review.delivery_entrance }} {{ review.delivery_landmark }}</p>
+<p>Road access {{ review.roads_checked|yesno:"checked,pending" }} · Intermediate points {{ review.waypoints|default:"None" }}</p>
 {% endfor %}
 {% if before_pickup %}
 <form method="post">{% csrf_token %}{{ form.as_p }}<input type="submit" value="Save assignment"></form>

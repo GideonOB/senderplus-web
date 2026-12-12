@@ -61,10 +61,14 @@ Manual refresh, foreground refresh and token rotation for that account fetch
    review](../../docs/deliveries.md#directions-and-vehicle-eligibility) and
    select an eligible fleet driver and vehicle.
 3. Open **Today** as that driver and refresh. Tap the tracking reference to see
-   the job details. **Navigate to pickup** and **Navigate to delivery**
-   open Google Maps with the corresponding confirmed pin or address and
-   locality. The GhanaPostGPS code, entrance, landmark and instructions
-   remain available on screen. Use **Report a problem → Wrong address**
+   the job details. **Navigate to pickup** opens the confirmed pickup pin.
+   Check the ordered points under **Route checked by dispatch** before
+   using **Navigate to delivery**. Longer trips have numbered sections.
+   Open them in order while stopped. Each section starts where the last
+   one ended. If Maps skips a point or suggests different roads, stop
+   safely and contact dispatch before continuing.
+   The GhanaPostGPS code, entrance, landmark and instructions remain
+   available on screen. Use **Report a problem → Wrong address**
    for a correction. Dispatch can save a new review and record **Retry**.
    Refresh the phone to see the corrected directions.
 4. Before collection, reopen the same booking in admin, select the approved
@@ -77,6 +81,10 @@ refresh the app labels the last successful sync. Its app-private SQLite cache
 stores assignment IDs and tracking references for the signed-in account. Offline
 summaries are visible for up to 12 hours after sync. Sign-out and account changes clear it. Contacts, addresses,
 instructions and directions require a fresh authorized detail response.
+Before opening Maps, the app rechecks the assignment and route. A changed
+review triggers a refresh. A failed check leaves the current manual directions
+on screen. Retry or contact dispatch. When a review is pending, dispatch must
+check road access and resolve eligibility before navigation resumes.
 
 ## Local checks
 

@@ -115,11 +115,62 @@ class RouteTests(TestCase):
         row = self.assign()
         actor = self.pair.driver.user
         arrival = record(row, actor, action="arrive", version=1, request_id=uuid4(), revision=0)
+        api = APIClient()
+        api.force_authenticate(actor)
+        path = f"/driver/jobs/{row.pk}"
+        detail = api.get(path).data
+        self.assertIn("collect", detail["actions"])
+        self.assertEqual(detail["reviewed_route"], {"id": self.review.pk, "waypoints": []})
         self.limits.capacity_kg = 1
         self.limits.save()
+        detail = api.get(path).data
+        self.assertNotIn("collect", detail["actions"])
+        self.assertTrue(detail["route_review_required"])
+        self.assertIsNone(detail["reviewed_route"])
         with self.assertRaises(Conflict):
             record(row, actor, action="collect", version=1, request_id=uuid4(), revision=arrival.pk)
         self.assertEqual(row.events.last().custody, "sender")
+
+    def test_route_is_private_and_corrections_require_a_new_road_check(self):
+        self.review.waypoints = [[5.52, -0.18], [5.52, -0.15]]
+        self.review.save()
+        row = self.assign()
+        api = APIClient()
+        path = f"/driver/jobs/{row.pk}"
+        other = approved("partner", self.actor)
+        api.force_authenticate(other.driver.user)
+        self.assertEqual(api.get(path).status_code, 404)
+        api.force_authenticate(self.pair.driver.user)
+        self.assertNotIn("reviewed_route", api.get("/driver/jobs").data[0])
+        self.assertEqual(api.get(path).data["reviewed_route"],
+                         {"id": self.review.pk, "waypoints": self.review.waypoints})
+
+        form = self.client.get(self.url).context["directions"]
+        self.assertFalse(form["roads_checked"].value())
+        self.assertEqual(json.loads(form["waypoints"].value()), self.review.waypoints)
+        updated = [[5.51, -0.17], [5.52, -0.14]]
+        data = dict(directions="Save", previous=self.review.pk, pickup_pin="[5.51,-0.19]",
+                    delivery_pin="[5.51,-0.13]", delivery_entrance="Gate B", waypoints=json.dumps(updated),
+                    distance_km="25", load_class="ordinary", notes="Confirm new access")
+        self.assertRedirects(self.client.post(self.url, data), self.url)
+        pending = self.task.route_reviews.last()
+        self.assertFalse(pending.roads_checked)
+        detail = api.get(path).data
+        self.assertTrue(detail["route_review_required"])
+        self.assertIsNone(detail["reviewed_route"])
+        self.assertEqual(detail["delivery"]["address"], "Original hall")
+        self.assertEqual(detail["delivery"]["entrance"], "Gate B")
+        data["roads_checked"] = "on"
+        self.assertContains(self.client.post(self.url, data), "Directions have changed")
+        data["previous"] = pending.pk
+        self.assertRedirects(self.client.post(self.url, data), self.url)
+        latest = self.task.route_reviews.last()
+        self.assertEqual(api.get(path).data["reviewed_route"], {"id": latest.pk, "waypoints": updated})
+        self.review.refresh_from_db()
+        self.assertTrue(self.review.roads_checked)
+        self.assertEqual(self.review.delivery_pin, [5.51, -0.12])
+        assign(self.task.pk, self.actor, other.pk, row.version, uuid4(), "Shift change")
+        self.assertEqual(api.get(path).status_code, 404)
 
     def test_wrong_address_correction_and_custody_warning(self):
         row = self.assign()
@@ -148,6 +199,10 @@ class RouteTests(TestCase):
         Zone.objects.create(name="Road closed", region="Greater Accra", fixture=True, active=True,
                             restriction="e-rickshaw", source="Test", boundary=[[5.5,-0.2],[5.55,-0.2],[5.5,-0.1]])
         self.assertContains(self.client.get(reverse("admin:drivers_directtask_changelist")), "Road closed")
+        detail = api.get(f"/driver/jobs/{row.pk}").data
+        self.assertTrue(detail["route_review_required"])
+        self.assertIsNone(detail["reviewed_route"])
+        self.assertEqual(detail["custody"], "driver")
         self.assertEqual(row.events.last().custody, "driver")
 
     @override_settings(DRIVER_TEST_ZONES=False)
