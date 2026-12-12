@@ -110,7 +110,7 @@ function Actions({ job, submit, busy }) {
   </View>;
 }
 
-export default function Today({ session, response, refresh }) {
+export default function Today({ jobsVersion, session, response, refresh }) {
   const [snapshot, setSnapshot] = useState(null);
   const [selected, select] = useState(null);
   const [result, setResult] = useState(null);
@@ -219,7 +219,7 @@ export default function Today({ session, response, refresh }) {
     }
     sync().catch(() => { if (active) setResult({ response, selected, error: true }); });
     return () => { active = false; controller.abort(); clearTimeout(timer); };
-  }, [response, session, selected, account]);
+  }, [response, session, selected, account, jobsVersion]);
 
   if (response?.denied || (response?.status && response.status.state !== 'ready')) return null;
   const latest = response && result?.response === response && result.selected === selected ? result : null;

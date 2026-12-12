@@ -4,6 +4,22 @@
 <p>Pickup · {{ task.sender_address }} · {{ task.pickup_area }} · {{ task.pickup_gps }} · {{ task.pickup_instructions }}</p>
 <p>Delivery · {{ task.recipient_address }} · {{ task.delivery_area }} · {{ task.delivery_gps }} · {{ task.delivery_instructions }}</p>
 <p>Load · {{ task.weight|default_if_none:"Unknown" }} kg · {{ task.packed_size }} · {{ task.parcel_count }} pieces · {{ task.dimensions }} · {{ task.handling }} · Clarification required: {{ task.clarification_required|yesno:"Yes,No" }}</p>
+<h2>Nearby offers · immediate deliveries</h2>
+{% if latest.state == "open" %}
+<form method="post">{% csrf_token %}<button name="cancel" value="{{ latest.pk }}">Cancel outstanding offers</button></form>
+{% elif ready %}
+<form method="post">{% csrf_token %}{{ release.as_p }}<input type="submit" name="release" value="Release for immediate pickup"></form>
+{% elif not history %}<p>Review pins, load, service areas and route before release.</p>{% endif %}
+{% for round in rounds %}
+<details{% if forloop.first %} open{% endif %}><summary>{{ round.state|upper }} · {{ round.reason }} · {{ round.zone_name }} · {{ round.shared|yesno:"Shared,Sequential" }} · {{ round.released_at }} by {{ round.dispatcher }}</summary>
+<p>{{ round.currency }} {{ round.earnings }} at {{ round.percent }}% of {{ round.fee }} · {{ round.policy }}
+{% if round.closed_at %} · Closed {{ round.closed_at }} by {{ round.closed_by|default:"system" }}{% endif %}</p>
+{% for offer in round.offers.all %}<p>Batch {{ offer.batch }} · #{{ offer.driver_id }} {{ offer.pairing }} · {{ offer.sent_at }} → deadline {{ offer.deadline }} · {{ offer.outcome }} {{ offer.resolved_at|default:"" }} {{ offer.reason }}</p>{% endfor %}
+{% for group in round.exclusions %}{% for id, reason in group.items %}<p>Search {{ forloop.parentloop.counter }} · Driver #{{ id }} excluded · {{ reason }}</p>{% endfor %}{% endfor %}
+</details>
+{% endfor %}
+{% if rounds.has_previous %}<a href="?page={{ rounds.previous_page_number }}">Newer rounds</a>{% endif %}
+{% if rounds.has_next %}<a href="?page={{ rounds.next_page_number }}">Older rounds</a>{% endif %}
 {% if assessment %}<p><strong>Current vehicle · {{ assessment }}</strong></p>{% endif %}
 <details{% if directions.errors %} open{% endif %}><summary>Review directions and load</summary>
 <p>Use [latitude, longitude]. Only confirmed pins guide navigation. Verify road access again after a correction.</p>

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AppState, Button, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { createClient, processLock } from '@supabase/supabase-js';
+import PartnerHome, { leave } from './PartnerHome';
 import Today, { summaries } from './Today';
 import { driverSession, messages } from './access.mjs';
 
@@ -20,6 +21,7 @@ export default function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [notice, setNotice] = useState('');
+  const [jobsVersion, reloadJobs] = useState(0);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!client) return;
@@ -52,6 +54,7 @@ export default function App() {
     setNotice('');
     setBusy(true);
     try {
+      if (session && result?.status?.kind !== 'fleet') await leave(session).catch(() => {});
       const { error } = session ? await client.auth.signOut({ scope: 'local' })
         : await client.auth.signInWithPassword({ email: email.trim(), password });
       if (error) throw error;
@@ -61,14 +64,16 @@ export default function App() {
     finally { setBusy(false); }
   }
   const response = result?.session === session && result?.attempt === attempt ? result : null;
+  const partner = response?.status?.kind === 'partner' && response.status.state === 'ready';
   return <SafeAreaView style={styles.screen}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
-    <Text style={styles.brand}>Sender+ Driver</Text><Text accessibilityRole="header" style={styles.title}>{session ? 'Driver access' : 'Driver sign-in'}</Text>
+    <Text style={styles.brand}>Sender+ Driver</Text><Text accessibilityRole="header" style={styles.title}>{partner ? 'Welcome' + (session.name ? ', ' + session.name : '') : session ? 'Driver access' : 'Driver sign-in'}</Text>
     {!client ? <Text>Driver app configuration is missing.</Text> : session === undefined ? <Text>Restoring sign-in…</Text> : session ? <>
-      {response?.status ? <View style={styles.card}><Text style={styles.copy}>{messages[response.status.state]}</Text>
+      {partner ? !busy && <PartnerHome key={session.accountId} session={session} vehicles={response.status.eligible_vehicles}
+        refreshJobs={() => reloadJobs(n => n + 1)} /> : response?.status ? <View style={styles.card}><Text style={styles.copy}>{messages[response.status.state]}</Text>
         {response.status.eligible_vehicles.map(vehicle => <Text key={vehicle.id} style={styles.copy}>{vehicle.label}</Text>)}</View>
         : <Text accessibilityLiveRegion="polite">{response?.error || 'Checking current approval…'}</Text>}
       <Button title={response?.error ? 'Retry' : 'Refresh access'} onPress={() => retry(n => n + 1)} />
-      <Today key={session.accountId} session={session} response={response} refresh={() => retry(n => n + 1)} />
+      <Today jobsVersion={jobsVersion} key={session.accountId} session={session} response={response} refresh={() => retry(n => n + 1)} />
       <Button title="Sign out" disabled={busy} onPress={authenticate} />
     </> : <>
       <Text>Email</Text><TextInput style={styles.input} accessibilityLabel="Email" autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} />

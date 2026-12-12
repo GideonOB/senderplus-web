@@ -3,17 +3,22 @@ from uuid import uuid4
 from django import forms
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.forms.models import model_to_dict
 from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
+from django.utils import timezone
 
 from packages.models import TERMINAL_STATUSES
 from .custody import Conflict, STEPS, record
 from .dispatch import assign, before_pickup, can_dispatch
 from .eligibility import eligible_pairings
 from .models import Assignment, CustodyEvent, Decision, DirectTask, Driver, Pairing, Vehicle, VehicleLimits, Zone, RouteReview
+from .models import Availability, DispatchMode, Offer, OfferRound
+from .offers import operate
+from .matching import Match, fixes, location_error
 from .routing import active_zones, assess
 
 
@@ -130,10 +135,7 @@ class ZoneAdmin(admin.ModelAdmin):
         obj.save(force_insert=True)
 
 
-@admin.register(DirectTask)
-class DispatchAdmin(IntakeAdmin):
-    list_display = ("tracking_id", "package_name", "status", "current_holder")
-    search_fields = ("tracking_id",)
+class OperationsAdmin(IntakeAdmin):
     actions = None
 
     def has_module_permission(self, request):
@@ -145,12 +147,73 @@ class DispatchAdmin(IntakeAdmin):
     def has_add_permission(self, request):
         return False
 
+
+@admin.register(Availability)
+class AvailableAdmin(OperationsAdmin):
+    list_display = ("driver_id", "driver", "pairing", "received_at", "accuracy", "freshness", "workload")
+    fields = list_display
+    readonly_fields = list_display
+
+    def get_queryset(self, request):
+        return fixes().select_related("pairing__driver__user")
+
+    def workload(self, fix):
+        if not fix.approved:
+            return "Approval changed"
+        return "Assigned" if fix.busy else "No active job"
+
+    def freshness(self, fix):
+        return location_error(fix, timezone.now()) or "Fresh"
+
+
+@admin.register(DispatchMode)
+class ModeAdmin(OperationsAdmin):
+    list_display = ("zone_name", "shared", "actor", "changed_at")
+
+    def has_add_permission(self, request):
+        return can_dispatch(request.user)
+
+    def has_change_permission(self, request, obj=None):
+        return can_dispatch(request.user)
+
+    def get_readonly_fields(self, request, obj=None):
+        return ("zone_name",) if obj else ()
+
+    def formfield_for_dbfield(self, field, request, **kwargs):
+        if field.name == "zone_name":
+            return forms.ChoiceField(choices=[(z.name, z.name) for z in active_zones().filter(restriction="")])
+        return super().formfield_for_dbfield(field, request, **kwargs)
+
+    def save_model(self, request, obj, form, change):
+        obj.actor = request.user
+        obj.save()
+
+
+class ReleaseForm(forms.Form):
+    previous = forms.IntegerField(widget=forms.HiddenInput)
+    fee = forms.DecimalField(max_digits=10, decimal_places=2, min_value=1, label="Test delivery fee (GHS)")
+
+
+@admin.register(DirectTask)
+class DispatchAdmin(OperationsAdmin):
+    list_display = ("tracking_id", "package_name", "status", "current_holder")
+    search_fields = ("tracking_id",)
+    actions = None
+
+    def offer_status(self, task, zones):
+        if task.active or not before_pickup(task):
+            return "—"
+        if task.latest_round and task.latest_round[0].state in ("open", "review"):
+            return task.latest_round[0].state.upper()
+        return "Ready for release" if Match(task, zones).ready() else "Review route and load"
+
     def get_queryset(self, request):
         active = Assignment.objects.filter(ended_at__isnull=True).select_related(
             "pairing__driver__user", "pairing__vehicle__limits",
         )
         request.dispatch_zones = list(active_zones())
         return super().get_queryset(request).prefetch_related(
+            Prefetch("rounds", queryset=OfferRound.objects.order_by("-pk")[:1], to_attr="latest_round"),
             Prefetch("assignments", queryset=active, to_attr="active"),
             Prefetch("route_reviews", queryset=RouteReview.objects.order_by("-pk")[:1], to_attr="latest_review"),
         )
@@ -163,7 +226,11 @@ class DispatchAdmin(IntakeAdmin):
             review = task.latest_review[0] if task.latest_review else None
             return str(assess(task, task.active[0].pairing.vehicle, review, request.dispatch_zones))
 
-        return (*self.list_display, route_flag)
+        @admin.display(description="Nearby offers")
+        def offer_flag(task):
+            return self.offer_status(task, request.dispatch_zones)
+
+        return (*self.list_display, offer_flag, route_flag)
 
     @admin.display(description="Current driver and vehicle")
     def current_holder(self, task):
@@ -191,6 +258,20 @@ class DispatchAdmin(IntakeAdmin):
             return redirect(request.path)
         reviews = task.route_reviews.select_related("reviewer").order_by("-pk")
         review = reviews.first()
+        rounds = task.rounds.order_by("-pk").select_related("dispatcher", "closed_by").prefetch_related(
+            Prefetch("offers", queryset=Offer.objects.select_related("pairing__driver__user", "pairing__vehicle").order_by("pk")))
+        latest = rounds.first()
+        release = ReleaseForm(request.POST if "release" in request.POST else None,
+                              initial={"previous": latest.pk if latest else 0})
+        if release.is_valid() or "cancel" in request.POST:
+            try:
+                if "cancel" in request.POST:
+                    operate(task.pk, request.user, forms.IntegerField().clean(request.POST["cancel"]))
+                else:
+                    operate(task.pk, request.user, **release.cleaned_data)
+            except ValidationError as exc:
+                self.message_user(request, exc.messages[0], level="error")
+            return redirect(request.path)
         correcting = "directions" in request.POST
         initial = model_to_dict(review) if review else {}
         initial["previous"] = review.pk if review else 0
@@ -211,7 +292,7 @@ class DispatchAdmin(IntakeAdmin):
                     update.reviewer = request.user
                     update.save(force_insert=True)
                     return redirect(request.path)
-        form = DispatchForm(request.POST if request.method == "POST" and not responding and not correcting else None,
+        form = DispatchForm(request.POST if request.method == "POST" and not responding and not correcting and "release" not in request.POST else None,
                             task=task, review=review, initial={
             "version": current.version if current else 0, "request_id": uuid4(),
         })
@@ -225,6 +306,8 @@ class DispatchAdmin(IntakeAdmin):
                 return redirect(request.path)
         return TemplateResponse(request, "admin/drivers/dispatch.html", {
             **self.admin_site.each_context(request), "title": f"Dispatch {task.tracking_id}", "task": task,
+            "rounds": Paginator(rounds, 10).get_page(request.GET.get("page")), "latest": latest,
+            "release": release, "ready": not current and before_pickup(task) and Match(task).ready(),
             "directions": directions, "reviews": reviews,
             "assessment": assess(task, current.pairing.vehicle, review) if current else None,
             "events": events, "response_form": response_form, "paused": paused,

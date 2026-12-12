@@ -44,5 +44,6 @@ export function driverSession(previous, next, base, request = fetch) {
         : 'Could not verify access. Check your connection and retry, or sign in again.' };
     }
   }
-  return { accountId, token, loadAccess };
+  const first = next.user.user_metadata?.first_name;
+  return { accountId, token, loadAccess, name: typeof first === 'string' ? first.slice(0, 32) : '' };
 }

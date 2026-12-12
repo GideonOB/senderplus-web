@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -5,7 +6,8 @@ from django.utils import timezone
 from accounts.models import UserRole
 from packages.models import Package, GENERAL_STATUS_ORDER, DOORSTEP_STATUS_ORDER, STATUS_ORDER
 from .eligibility import eligible_pairings
-from .models import Assignment, DirectTask
+from .matching import commitments
+from .models import Assignment, DirectTask, Driver
 from .routing import assess
 
 
@@ -37,11 +39,27 @@ def assign(task_id, dispatcher, pairing_id, version, request_id, reason=""):
         if all(getattr(previous, key) == value for key, value in payload.items()):
             return previous
         raise ValidationError("This submission identifier was already used. Reload the booking.")
+    from .offers import close_open
+    row = claim(task, request_id, payload)
+    close_open(task, dispatcher, "Manual assignment")
+    return row
+
+
+def claim(task, request_id, payload, deadline=None):
+    """Caller holds the booking lock. Always lock the driver second, even on manual takeover."""
+    pairing_id = payload["pairing_id"]
+    version = payload["version"] - 1
+    reason = payload["reason"]
     current = task.assignments.filter(ended_at__isnull=True).first()
     if version != (current.version if current else 0):
         raise ValidationError("Dispatch has changed. Reload the booking before assigning.")
     if not before_pickup(task):
         raise ValidationError("This booking is past the pre-pickup stage.")
+    driver = Driver.objects.select_for_update(of=("self",), no_key=True).filter(pairing__pk=pairing_id).first()
+    if driver and driver.kind == Driver.Kind.PARTNER and (
+        settings.DRIVER_ACTIVE_LIMIT < 1 or commitments().filter(pairing__driver=driver).exclude(task=task).exists()
+    ):
+        raise ValidationError("This partner cannot take another delivery.")
     pair = eligible_pairings().select_related("vehicle").filter(pk=pairing_id).first()
     if not pair:
         raise ValidationError("This driver and vehicle are no longer eligible.")
@@ -55,4 +73,6 @@ def assign(task_id, dispatcher, pairing_id, version, request_id, reason=""):
             raise ValidationError("Select a different driver or vehicle for reassignment.")
         current.ended_at = timezone.now()
         current.save(update_fields=["ended_at"])
+    if deadline and timezone.now() >= deadline:
+        raise ValidationError("Offer expired.")
     return Assignment.objects.create(task=task, request_id=request_id, **payload)

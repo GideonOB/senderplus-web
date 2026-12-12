@@ -1,0 +1,115 @@
+from uuid import uuid4
+
+from django.conf import settings
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.db.models import Prefetch
+from django.utils import timezone
+from rest_framework import serializers
+from rest_framework.response import Response
+
+from .eligibility import eligible_pairings
+from .matching import Match, fixes, location_error
+from .models import Availability, Driver, Offer, RouteReview
+from .offers import respond
+from .routing import active_zones
+from .views import DriverStatus
+
+
+def partner(user, lock=False, leaving=False):
+    drivers = Driver.objects.select_for_update() if lock else Driver.objects
+    driver = drivers.filter(user=user, kind="partner").first()
+    if not driver or (not leaving and not eligible_pairings().filter(driver=driver).exists()):
+        raise PermissionDenied
+    return driver
+
+
+class Location(serializers.Serializer):
+    vehicle = serializers.IntegerField(min_value=1)
+    latitude = serializers.FloatField(min_value=-90, max_value=90)
+    longitude = serializers.FloatField(min_value=-180, max_value=180)
+    accuracy = serializers.FloatField(min_value=0)
+    captured_at = serializers.DateTimeField()
+    session = serializers.UUIDField(required=False)
+
+
+class AvailabilityView(DriverStatus):
+    @transaction.atomic
+    def post(self, request):
+        if not isinstance(request.data, dict):
+            raise serializers.ValidationError("Expected an availability object.")
+        leaving = request.data.get("offline") is True
+        driver = partner(request.user, lock=True, leaving=leaving)
+        if leaving:
+            Availability.objects.filter(driver=driver).delete()
+            return Response({"online": False})
+        data = Location(data=request.data)
+        data.is_valid(raise_exception=True)
+        fields = data.validated_data
+        pair = eligible_pairings().filter(driver=driver, vehicle_id=fields.pop("vehicle")).first()
+        if not pair:
+            raise PermissionDenied
+        session = fields.pop("session", None)
+        if session:
+            current = Availability.objects.select_for_update().filter(driver=driver, pairing=pair, session=session).first()
+            if not current or location_error(current, timezone.now()) or current.captured_at > fields["captured_at"]:
+                return Response({"detail": "Availability changed. Go online again."}, status=409)
+        fix = Availability(driver=driver, pairing=pair, session=session or uuid4(), **fields)
+        if error := location_error(fix, timezone.now()):
+            return Response({"detail": error}, status=400)
+        Availability.objects.update_or_create(driver=driver, defaults=dict(fields, pairing=pair, session=fix.session))
+        return Response({"online": True, "session": fix.session})
+
+
+class Inbox(DriverStatus):
+    def get(self, request):
+        driver = partner(request.user)
+        fix = fixes().filter(driver=driver).first()
+        error = location_error(fix, timezone.now()) if fix else ""
+        if fix and not fix.approved:
+            error = "Vehicle eligibility changed. Select an approved vehicle."
+        online = bool(fix and not error)
+        cards = []
+        owned = Offer.objects.filter(driver=driver)
+        if online and not fix.busy:
+            pending = owned.filter(outcome="pending", session=fix.session, round__state="open",
+                                   deadline__gt=timezone.now()).select_related("round__task").order_by("deadline", "pk")
+            reviews = Prefetch("round__task__route_reviews", queryset=RouteReview.objects.order_by("-pk")[:1],
+                               to_attr="latest_review")
+            zones = active_zones()
+            for offer in pending.prefetch_related(reviews)[:20]:
+                match = Match(offer.round.task, zones)
+                if match.current(offer.round) and not match.exclusion(fix, offer):
+                    cards.append(match.preview(offer, fix))
+        recent = owned.exclude(outcome="pending").order_by("-resolved_at").values("id", "outcome")[:20]
+        return Response(dict(online=online, vehicle=fix.pairing.vehicle_id if fix and fix.approved else None,
+                             location_error=error, captured_at=fix.captured_at if fix else None,
+                             session=fix.session if online else None, busy=bool(fix and fix.busy),
+                             refresh_seconds=settings.DRIVER_REFRESH_SECONDS, offers=cards,
+                             gps_seconds=max(10, settings.DRIVER_LOCATION_SECONDS // 3),
+                             recent=list(recent), now=timezone.now()))
+
+
+class Reply(serializers.Serializer):
+    request_id = serializers.UUIDField()
+    action = serializers.ChoiceField(choices=["accept", "ignore"])
+
+
+class Respond(DriverStatus):
+    def post(self, request, offer_id):
+        driver = partner(request.user)
+        data = Reply(data=request.data)
+        data.is_valid(raise_exception=True)
+        action = {"accept": "accepted", "ignore": "ignored"}[data.validated_data["action"]]
+        try:
+            row = respond(driver, offer_id, action, data.validated_data["request_id"])
+        except ValidationError as exc:
+            return Response({"detail": exc.messages[0]}, status=409)
+        return Response({"id": row.pk, "outcome": row.outcome})
+
+
+class Receipt(DriverStatus):
+    def get(self, request, offer_id, request_id):
+        driver = partner(request.user)
+        row = Offer.objects.filter(driver=driver, pk=offer_id, request_id=request_id).first()
+        return Response({"outcome": row.outcome if row else None})
