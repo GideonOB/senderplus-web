@@ -59,10 +59,13 @@ Manual refresh, foreground refresh and token rotation for that account fetch
    business role (or a superuser). Open **Drivers → Dispatch bookings**, search
    for the reference, and open the booking. Complete the [route and load
    review](../../docs/deliveries.md#directions-and-vehicle-eligibility) and
-   select an eligible fleet driver and vehicle.
+   [confirm the fleet origin and any required approach](../../docs/nearby-offers.md#dispatch-procedure).
+   Select an eligible fleet driver and vehicle.
 3. Open **Today** as that driver and refresh. Tap the tracking reference to see
    the job details. **Navigate to pickup** opens the confirmed pickup pin.
-   Check the ordered points under **Route checked by dispatch** before
+   Follow the **Verified approach** sections in order where provided.
+   If the approach needs review, refresh GPS and job details or contact
+   dispatch. Check the points under **Reviewed delivery route** before
    using **Navigate to delivery**. Longer trips have numbered sections.
    Open them in order while stopped. Each section starts where the last
    one ended. If Maps skips a point or suggests different roads, stop
@@ -71,7 +74,8 @@ Manual refresh, foreground refresh and token rotation for that account fetch
    available on screen. Use **Report a problem → Wrong address**
    for a correction. Dispatch can save a new review and record **Retry**.
    Refresh the phone to see the corrected directions.
-4. Before collection, reopen the same booking in admin, select the approved
+4. Have the partner go online with fresh GPS. Before collection, reopen
+   the same booking in admin, verify any restricted approach, select the approved
    partner and vehicle, and give a reason. Refresh both apps. The fleet driver
    loses the job and the partner can now open it. Both assignments remain in
    the admin history. Driver custody events update customer tracking.

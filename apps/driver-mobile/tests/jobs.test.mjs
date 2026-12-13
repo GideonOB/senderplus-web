@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getJobData, jobCache, manualDirections, reviewedDirections, routeIsCurrent, stopDirections } from '../jobs.mjs';
+import { getJobData, jobCache, manualDirections, pickupDirections, reviewedDirections, routeIsCurrent, stopDirections } from '../jobs.mjs';
 
 test('Google Maps uses a confirmed pin or the recorded address and locality', () => {
   const pickup = { address: 'Shop #2', area: 'Osu', region: 'Greater Accra', gps: 'GA-123-4567' };
@@ -116,4 +116,34 @@ test('standalone stops ignore estimates and retain every manual cue without look
     'GhanaPostGPS · AK-123-9876', 'Call on arrival']);
   assert.equal(stopDirections({ gps: stop.gps }), null);
   assert.ok(manualDirections({ gps: stop.gps }).includes('GhanaPostGPS · AK-123-9876'));
+});
+
+const approaching = { ...job, stage: 'assigned', approach_review_required: false,
+  reviewed_approach: { id: 'detour', origin: [5.55, -0.15],
+    waypoints: [[5.55, -0.16], [5.55, -0.17], [5.55, -0.18], [5.55, -0.19]] } };
+
+test('approach preserves origin and ordered sections independently of delivery', () => {
+  const route = pickupDirections(approaching);
+  assert.equal(route.sections.length, 2);
+  const [first, second] = route.sections.map(({ url }) => new URL(url).searchParams);
+  assert.equal(first.get('origin'), '5.55,-0.15');
+  assert.equal(first.get('waypoints'), '5.55,-0.16|5.55,-0.17|5.55,-0.18');
+  assert.equal(first.get('destination'), '5.55,-0.19');
+  assert.equal(second.get('origin'), first.get('destination'));
+  assert.equal(second.get('destination'), job.pickup.pin.join(','));
+  assert.deepEqual(reviewedDirections(approaching), reviewedDirections(job));
+  assert.equal(pickupDirections({ ...approaching, reviewed_approach: null }).sections[0].url, stopDirections(job.pickup));
+});
+
+test('approach never falls back after clearance or route changes', async () => {
+  const fresh = changes => routeIsCurrent('https://api', 'token', approaching, undefined,
+    async () => ({ ok: true, json: async () => ({ ...approaching, ...changes }) }), true);
+  assert.equal(await fresh({}), true);
+  for (const change of [{ stage: 'collected' }, { approach_review_required: true },
+    { reviewed_approach: undefined }, { reviewed_approach: { id: 'detour', waypoints: [] } }]) {
+    assert.equal(pickupDirections({ ...approaching, ...change }), null);
+    assert.equal(await fresh(change), false);
+  }
+  assert.equal(await fresh({ reviewed_approach: null }), false);
+  assert.equal(await fresh({ reviewed_approach: { ...approaching.reviewed_approach, id: 'revision' } }), false);
 });

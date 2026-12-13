@@ -396,8 +396,14 @@ instructions. The app checks the latest assignment and review before
 opening each link. Deploy the API first and update the driver app before
 field use. Older builds still open destination-only links.
 
-The trip to pickup is separate. For delivery, the driver sees each point
-in order. Each [Maps link](https://developers.google.com/maps/documentation/urls/get-started#directions-action)
+While assigned and before arrival, the authorized job detail separately
+reports `approach_review_required` and `reviewed_approach`. An explicitly
+cleared approach with no road geometry permits a direct pickup link. A
+reviewed approach supplies its own geometry ID, origin and waypoints.
+The app refreshes permission and compares the route IDs before opening
+Maps. A blocked approach leaves manual instructions visible. See the
+[dispatch procedure](nearby-offers.md#dispatch-procedure). For both legs
+the driver sees verified points in order. Each [Maps link](https://developers.google.com/maps/documentation/urls/get-started#directions-action)
 includes the start, destination and up to three intermediate points for
 mobile browsers. Longer trips use consecutive sections with a shared
 endpoint. Maps can skip points or change roads between them. Compare the
@@ -412,6 +418,7 @@ fixtures. The coordinates below are arbitrary test data.
 
 1. Book one small 3 kg parcel. Configure approved van and e-rickshaw
    pairings with ordinary loads, 100 kg capacity and 90 km usable range.
+   Confirm a fresh origin inside the test area for each assignment.
 2. Review pickup `[5.51,-0.19]`, delivery `[5.535,-0.165]`, 12 km,
    ordinary load and checked roads. Enter an entrance and landmark. The
    e-rickshaw is blocked by the Trasacco Valley test square. The van can

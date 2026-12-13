@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from accounts.models import UserRole
 from packages.models import Package, GENERAL_STATUS_ORDER, DOORSTEP_STATUS_ORDER, STATUS_ORDER
+from .approach import current_approach
 from .eligibility import eligible_pairings
 from .matching import commitments
 from .models import Assignment, DirectTask, Driver
@@ -63,9 +64,13 @@ def claim(task, request_id, payload, deadline=None):
     pair = eligible_pairings().select_related("vehicle").filter(pk=pairing_id).first()
     if not pair:
         raise ValidationError("This driver and vehicle are no longer eligible.")
-    decision = assess(task, pair.vehicle, task.route_reviews.order_by("-pk").first())
+    review = task.route_reviews.order_by("-pk").first()
+    decision = assess(task, pair.vehicle, review)
     if decision.state != "Eligible":
         raise ValidationError(str(decision))
+    approach = current_approach(review, pair)
+    if approach.state != "Eligible":
+        raise ValidationError(f"{approach.state}: {approach.reason}")
     if current:
         if not reason.strip():
             raise ValidationError("Enter a reason for reassignment.")

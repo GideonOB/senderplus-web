@@ -16,6 +16,7 @@ from rest_framework.test import APIClient
 from .dispatch import assign
 from .management.commands.offer_demo import booking, create_partner, locate
 from .models import Assignment, Availability, Decision, DispatchMode, Offer, OfferRound, Pairing, VehicleLimits
+from .route_provider import RoadRoute
 from .offers import operate, process_due, respond
 from .test_dispatch import dispatcher, User
 
@@ -81,8 +82,11 @@ class OfferTests(Pilot, TestCase):
         self.assertEqual(wave.offers.count(), 3)
         self.assertEqual(wave.offers.get(outcome="pending").driver, self.pairs[2].driver)
 
-    @patch("drivers.matching.pickup_minutes", side_effect=[20, 10, 12, 14, 15, 13])
-    def test_reliable_time_ranks_first(self, _):
+    @patch("drivers.route_provider.estimate")
+    def test_reliable_time_ranks_first(self, provider):
+        times = iter([20, 10, 12, 14, 15, 13])
+        provider.side_effect = lambda start, end, kind: RoadRoute(
+            [start, end], 5, next(times), "Fixture", timezone.now()-timedelta(seconds=1), True)
         self.assertEqual(self.release().offers.get().driver, self.b.driver)
 
     def test_ignored_shared_and_loser(self):

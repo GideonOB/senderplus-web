@@ -18,6 +18,10 @@ from accounts.models import UserRole
 from packages.models import Package, GENERAL_STATUS_ORDER, DOORSTEP_STATUS_ORDER, STATUS_ORDER
 from packages.test_bookings import post
 from packages.test_general_bookings import GENERAL
+from .approach import zone_key
+from .routing import active_zones
+from .models import ApproachReview
+from .management.commands.offer_demo import locate
 from .dispatch import assign, before_pickup
 from .models import Assignment, Decision, Driver, Pairing, Vehicle, RouteReview, Zone, VehicleLimits
 
@@ -43,12 +47,26 @@ def approved(kind, reviewer):
     return pair
 
 
+def confirm_origin(review, pair):
+    lat, lon = review.pickup_pin
+    if pair.driver.kind == "partner":
+        locate(pair, 0, lat, lon)
+        return
+    kind = pair.vehicle.limits.kind
+    ApproachReview.objects.create(review=review, pairing=pair, reviewer=review.reviewer, accuracy=10,
+        origin=[lat + .001, lon], pickup=review.pickup_pin, vehicle_kind=kind, distance_km=1,
+        source="Test radio", reason="Test fleet check", zone_key=zone_key(active_zones(), kind))
+
+
 def reviewed(task, actor):
     Zone.objects.get_or_create(name="Fixture area", region="Greater Accra", source="Test database",
                                active=True, verified=True, boundary=[[5,-1],[6,-1],[6,0],[5,0]])
-    return RouteReview.objects.create(task=task, reviewer=actor, pickup_pin=[5.55555, -0.12345],
+    review = RouteReview.objects.create(task=task, reviewer=actor, pickup_pin=[5.55555, -0.12345],
                                       delivery_pin=[5.60, -0.15], distance_km=12, roads_checked=True,
                                       load_class="ordinary", notes="Verified test route")
+    for pair in Pairing.objects.all():
+        confirm_origin(review, pair)
+    return review
 
 
 class HandoffTests(TestCase):

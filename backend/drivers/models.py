@@ -299,3 +299,25 @@ class Offer(models.Model):
             models.UniqueConstraint(fields=["driver", "request_id"], name="driver_response_id"),
             models.CheckConstraint(condition=models.Q(recipients__range=(1, 5)), name="offer_batch_size"),
         ]
+
+
+class ApproachReview(models.Model):
+    """Append-only evidence for one pairing and one reviewed pickup revision."""
+    review = models.ForeignKey(RouteReview, on_delete=models.PROTECT, related_name="approaches")
+    pairing = models.ForeignKey(Pairing, on_delete=models.PROTECT)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    source = models.CharField(max_length=120)
+    reason = models.CharField(max_length=300)
+    origin = models.JSONField()
+    accuracy = models.FloatField()
+    pickup = models.JSONField()
+    waypoints = models.JSONField(default=list, blank=True)
+    distance_km = models.DecimalField(max_digits=8, decimal_places=2, null=True)
+    vehicle_kind = models.CharField(max_length=20)
+    zone_key = models.CharField(max_length=64)
+    session = models.UUIDField(null=True)
+
+    class Meta:
+        default_permissions = ()
+        indexes = [models.Index(fields=["review", "pairing", "-id"], name="latest_approach")]

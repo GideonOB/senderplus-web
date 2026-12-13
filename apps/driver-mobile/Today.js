@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { randomUUID } from 'expo-crypto';
 import { recover, sendAction } from './actions.mjs';
 import storage from 'expo-sqlite/kv-store';
-import { getJobData, jobCache, manualDirections, reviewedDirections, routeIsCurrent, stopDirections } from './jobs.mjs';
+import { getJobData, jobCache, manualDirections, reviewedDirections, routeIsCurrent, pickupDirections } from './jobs.mjs';
 
 export const summaries = jobCache(storage);
 const api = process.env.EXPO_PUBLIC_API_BASE_URL;
@@ -27,6 +27,7 @@ function Stop({ title, stop }) {
 
 function Directions({ job, token, onChange }) {
   const route = reviewedDirections(job);
+  const approach = pickupDirections(job);
   const pending = useRef(null);
   const [checking, setChecking] = useState('');
   const [error, setError] = useState(null);
@@ -35,7 +36,7 @@ function Directions({ job, token, onChange }) {
     pending.current = null;
   }, [job, token]);
 
-  async function open(url) {
+  async function open(url, pickup) {
     if (pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
@@ -44,7 +45,7 @@ function Directions({ job, token, onChange }) {
     setError(null);
     let message = 'Could not check the route. Retry or contact dispatch before travelling.';
     try {
-      const current = await routeIsCurrent(api, token, job, controller.signal);
+      const current = await routeIsCurrent(api, token, job, controller.signal, fetch, pickup);
       if (pending.current !== controller) return;
       if (controller.signal.aborted) throw new Error('Timed out');
       if (!current) return onChange();
@@ -61,34 +62,40 @@ function Directions({ job, token, onChange }) {
     }
   }
 
-  function mapButton(title, url) {
+  function mapButton(title, url, pickup) {
     return <>
-      <Button title={checking === url ? 'Checking route…' : title} disabled={!!checking} onPress={() => open(url)} />
+      <Button title={checking === url ? 'Checking route…' : title} disabled={!!checking} onPress={() => open(url, pickup)} />
       {error?.url === url && <Text accessibilityRole="alert" style={styles.warning}>{error.message}</Text>}
+    </>;
+  }
+
+  function leg(path, pickup) {
+    const stop = pickup ? 'pickup' : 'delivery';
+    return <>
+      {!!path.points.length && <Text style={styles.heading}>{pickup ? 'Verified approach' : 'Reviewed delivery route'}</Text>}
+      <Text style={styles.warning}>Check the stops and roads in Maps before leaving. If Maps skips a stop or changes the route, stop safely and contact dispatch.</Text>
+      {path.sections.map(({ url, start, end }, index) => {
+        const part = path.sections.length > 1 ? ' · Section ' + (index + 1) + ' of ' + path.sections.length : '';
+        return <View key={start} style={styles.section}>
+          {path.points.slice(start, end + 1).map((pin, offset) => {
+            const i = start + offset;
+            const label = i === 0 ? (pickup ? 'Origin' : 'Pickup')
+              : i === path.points.length - 1 ? (pickup ? 'Pickup' : 'Delivery') : 'Point ' + i;
+            return <Text selectable key={i}>{label} · {pin.join(', ')}</Text>;
+          })}
+          {mapButton('Navigate to ' + stop + part, url, pickup)}
+        </View>;
+      })}
     </>;
   }
 
   return <>
     {!route && <Text style={styles.warning}>Route needs review. Contact dispatch before travelling or collecting the parcel.</Text>}
     <Stop title="Pickup" stop={job.pickup} />
-    {route && mapButton('Navigate to pickup', stopDirections(job.pickup))}
+    {route && job.stage === 'assigned' && (approach ? leg(approach, true)
+      : <Text style={styles.warning}>Pickup approach unavailable. Refresh location and job details or contact dispatch before travelling.</Text>)}
     <Stop title="Delivery" stop={job.delivery} />
-    {route && <>
-      <Text style={styles.heading}>Route checked by dispatch</Text>
-      <Text style={styles.warning}>Check the stops and roads in Maps before leaving. If Maps skips a stop or changes the route, stop safely and contact dispatch.</Text>
-      {route.sections.map(({ url, start, end }, index) => {
-        const part = 'Section ' + (index + 1) + ' of ' + route.sections.length;
-        return <View key={start} style={styles.section}>
-          {route.sections.length > 1 && <Text style={styles.heading}>{part}</Text>}
-          {route.points.slice(start, end + 1).map((pin, offset) => {
-            const i = start + offset;
-            const label = i === 0 ? 'Pickup' : i === route.points.length - 1 ? 'Delivery' : 'Point ' + i;
-            return <Text selectable key={i}>{label} · {pin.join(', ')}</Text>;
-          })}
-          {mapButton(route.sections.length === 1 ? 'Navigate to delivery' : 'Open ' + part.toLowerCase(), url)}
-        </View>;
-      })}
-    </>}
+    {route && leg(route, false)}
   </>;
 }
 

@@ -7,7 +7,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from accounts.models import UserRole
-from drivers.matching import location_error
+from drivers.approach import location_error
 from drivers.models import Availability, Decision, DirectTask, Driver, Pairing, RouteReview, Vehicle, VehicleLimits
 
 

@@ -16,10 +16,11 @@ from .custody import Conflict, STEPS, record
 from .dispatch import assign, before_pickup, can_dispatch
 from .eligibility import eligible_pairings
 from .models import Assignment, CustodyEvent, Decision, DirectTask, Driver, Pairing, Vehicle, VehicleLimits, Zone, RouteReview
-from .models import Availability, DispatchMode, Offer, OfferRound
+from .models import ApproachReview, Availability, DispatchMode, Offer, OfferRound
 from .offers import operate
-from .matching import Match, fixes, location_error
-from .routing import active_zones, assess
+from .matching import Match, fixes
+from .approach import assess_approach, latest_reviews, location_error, zone_key
+from .routing import active_zones, assess, valid_point
 
 
 @admin.register(Driver, Vehicle, Pairing)
@@ -61,10 +62,20 @@ class DispatchForm(forms.Form):
         super().__init__(*args, **kwargs)
         zones = list(active_zones())
         pairs = eligible_pairings().select_related("driver__user", "vehicle__limits").order_by("driver__user__username", "vehicle__label")
+        evidence = latest_reviews(review) if review else {}
+        positions = {f.pairing_id: f for f in Availability.objects.all()}
+
+        def suitability(pair):
+            delivery = assess(task, pair.vehicle, review, zones)
+            if delivery.state != "Eligible":
+                return str(delivery)
+            leg = assess_approach(review, pair, positions.get(pair.pk), zones, evidence.get(pair.pk))
+            return f"{leg.state}: {leg.reason}"
+
         # The transaction validates new selections. An exact replay can still
         # recover its original result after eligibility changes.
         self.fields["pairing_id"].widget.choices = [("", "Select a pairing")] + [
-            (pair.pk, f"{pair} — {assess(task, pair.vehicle, review, zones)}") for pair in pairs
+            (pair.pk, f"{pair} — {suitability(pair)}") for pair in pairs
         ]
 
 
@@ -189,6 +200,71 @@ class ModeAdmin(OperationsAdmin):
         obj.save()
 
 
+class ApproachForm(forms.Form):
+    review_id = forms.IntegerField(widget=forms.HiddenInput)
+    configuration = forms.CharField(widget=forms.HiddenInput)
+    pairing = forms.ModelChoiceField(queryset=Pairing.objects.none())
+    origin = forms.JSONField(widget=forms.TextInput, label="Current origin [latitude, longitude]")
+    accuracy = forms.FloatField(min_value=0.01, label="Origin uncertainty (metres)")
+    waypoints = forms.JSONField(required=False, help_text="Ordered intermediate points as [[lat, lon], ...].")
+    distance_km = forms.DecimalField(max_digits=8, decimal_places=2, min_value=0, required=False,
+        help_text="Road length. Leave blank only for an unrestricted fleet position without a reviewed route.")
+    source = forms.CharField(max_length=120, label="Verification source")
+    reason = forms.CharField(max_length=300)
+    verified = forms.BooleanField(label="I verified this current origin and any submitted road route for this vehicle.")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["pairing"].queryset = eligible_pairings().select_related("driver__user", "vehicle")
+
+    def clean_origin(self):
+        point = self.cleaned_data["origin"]
+        if not valid_point(point):
+            raise forms.ValidationError("Enter a valid origin.")
+        return point
+
+    def clean_waypoints(self):
+        points = self.cleaned_data["waypoints"]
+        if points is None:
+            return []
+        if not isinstance(points, list) or not all(map(valid_point, points)):
+            raise forms.ValidationError("Enter ordered [latitude, longitude] pairs.")
+        return points
+
+    @transaction.atomic
+    def record(self, task_id, actor):
+        if not can_dispatch(actor):
+            raise PermissionDenied
+        data = self.cleaned_data
+        task = DirectTask.objects.select_for_update().get(pk=task_id)
+        review = task.route_reviews.order_by("-pk").first()
+        zones = list(active_zones())
+        if (not before_pickup(task) or not review or review.pk != data["review_id"]
+                or data["configuration"] != zone_key(zones, None)):
+            raise ValidationError("Booking or zones changed. Reload and verify again.")
+        driver = Driver.objects.select_for_update().get(pk=data["pairing"].driver_id)
+        pair = eligible_pairings().select_related("vehicle__limits").filter(pk=data["pairing"].pk).first()
+        if not pair:
+            raise ValidationError("Pairing is no longer approved.")
+        decision = assess(task, pair.vehicle, review, zones)
+        if decision.state != "Eligible":
+            raise ValidationError(str(decision))
+        fix = Availability.objects.filter(driver=driver).first()
+        kind = pair.vehicle.limits.kind
+        row = ApproachReview(review=review, reviewer=actor, pickup=review.pickup_pin,
+            vehicle_kind=kind, zone_key=zone_key(zones, kind), session=fix.session if fix else None,
+            **{k: data[k] for k in ("pairing", "origin", "accuracy", "waypoints", "distance_km", "source", "reason")})
+        row.recorded_at = timezone.now()
+        if row.distance_km is None and (driver.kind != Driver.Kind.FLEET or row.waypoints):
+            raise ValidationError("Enter the verified approach road distance.")
+        if fix:
+            row.accuracy = fix.accuracy
+        decision = assess_approach(review, pair, fix, zones, row)
+        if decision.state != "Eligible":
+            raise ValidationError(decision.reason)
+        row.save(force_insert=True)
+
+
 class ReleaseForm(forms.Form):
     previous = forms.IntegerField(widget=forms.HiddenInput)
     fee = forms.DecimalField(max_digits=10, decimal_places=2, min_value=1, label="Test delivery fee (GHS)")
@@ -272,6 +348,16 @@ class DispatchAdmin(OperationsAdmin):
             except ValidationError as exc:
                 self.message_user(request, exc.messages[0], level="error")
             return redirect(request.path)
+        verifying = "approach" in request.POST
+        approach_form = ApproachForm(request.POST if verifying else None, initial={
+            "review_id": review.pk if review else 0, "configuration": zone_key(active_zones(), None)})
+        if approach_form.is_valid():
+            try:
+                approach_form.record(task.pk, request.user)
+            except ValidationError as exc:
+                approach_form.add_error(None, exc)
+            else:
+                return redirect(request.path)
         correcting = "directions" in request.POST
         initial = model_to_dict(review) if review else {}
         initial["previous"] = review.pk if review else 0
@@ -292,7 +378,7 @@ class DispatchAdmin(OperationsAdmin):
                     update.reviewer = request.user
                     update.save(force_insert=True)
                     return redirect(request.path)
-        form = DispatchForm(request.POST if request.method == "POST" and not responding and not correcting and "release" not in request.POST else None,
+        form = DispatchForm(request.POST if request.method == "POST" and not verifying and not responding and not correcting and "release" not in request.POST else None,
                             task=task, review=review, initial={
             "version": current.version if current else 0, "request_id": uuid4(),
         })
@@ -308,6 +394,10 @@ class DispatchAdmin(OperationsAdmin):
             **self.admin_site.each_context(request), "title": f"Dispatch {task.tracking_id}", "task": task,
             "rounds": Paginator(rounds, 10).get_page(request.GET.get("page")), "latest": latest,
             "release": release, "ready": not current and before_pickup(task) and Match(task).ready(),
+            "approach_form": approach_form,
+            "approaches": ApproachReview.objects.filter(review__task=task).select_related(
+                "pairing__driver__user", "pairing__vehicle", "reviewer").order_by("-pk"),
+            "origins": fixes().filter(approved=True).select_related("pairing__driver__user"),
             "directions": directions, "reviews": reviews,
             "assessment": assess(task, current.pairing.vehicle, review) if current else None,
             "events": events, "response_form": response_form, "paused": paused,
