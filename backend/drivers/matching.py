@@ -5,13 +5,14 @@ from datetime import timedelta
 from itertools import islice
 
 from django.conf import settings
-from django.db.models import Exists, OuterRef, Value
+from django.db.models import Case, Exists, F, OuterRef, Value, When
 from django.utils import timezone
 
 from packages.models import TERMINAL_STATUSES
 from packages.serializers import CONTENTS
 from .geographic import ordered_nearby
-from .eligibility import eligible_pairings
+from accounts.models import UserRole
+from .eligibility import current_state
 from .models import Assignment, Availability, Driver, LOADS
 from .approach import assess_approach, latest_reviews, service_zone
 from .routing import active_zones, assess, kilometres
@@ -22,8 +23,19 @@ def commitments():
 
 
 def fixes():
-    return Availability.objects.select_related("pairing__vehicle__limits", "driver__user", "pairing__driver").annotate(
-        approved=Exists(eligible_pairings().filter(pk=OuterRef("pairing_id"), driver_id=OuterRef("driver_id"))),
+    # Correlate directly on this position. A nested EXISTS over all approved
+    # pairings can make PostgreSQL build a nationwide eligibility hash first.
+    now = timezone.now()
+    roles = UserRole.objects.filter(user_id=OuterRef("driver__user_id"), role=UserRole.Role.DRIVER)
+    return Availability.objects.select_related("pairing__vehicle__limits", "driver__user", "pairing__driver").alias(
+        role_ok=Exists(roles),
+        driver_state=current_state("driver", "driver_id", now),
+        vehicle_state=current_state("vehicle", "pairing__vehicle_id", now),
+        pairing_state=current_state("pairing", "pairing_id", now),
+    ).annotate(
+        approved=Case(When(driver__user__is_active=True, role_ok=True, pairing__driver_id=F("driver_id"),
+                           driver_state="approved", vehicle_state="approved", pairing_state="approved",
+                           then=True), default=False),
         busy=Exists(commitments().filter(pairing__driver_id=OuterRef("driver_id"))),
     )
 
