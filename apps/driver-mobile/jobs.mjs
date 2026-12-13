@@ -114,3 +114,23 @@ export async function getJobData(base, token, id, signal, request = fetch) {
   if (!response.ok) throw new Error('Job check failed');
   return { data: await response.json() };
 }
+
+export const approachMessages = {
+  on_route: 'You’re on the approved route. Continue to pickup.',
+  continue: 'Continue to pickup.',
+  approaching: 'You’re approaching pickup.',
+  refresh: 'Refresh your location to continue.',
+  deviation: 'You appear to have moved away from the approved route. Stop safely, refresh GPS or contact dispatch.',
+  review: 'This route needs dispatch review. Contact dispatch before travelling.',
+  restricted: 'A vehicle restriction affects your route. Stop safely and contact dispatch.',
+};
+
+// Only start the first remaining section. The server advances the remaining
+// stops after a verified fix, even when the app has been away in Maps.
+export async function resumePickup(base, token, job, signal, request = fetch) {
+  const { data } = await getJobData(base, token, job.id, signal, request);
+  if (!data || data.id !== job.id || data.version !== job.version || data.revision !== job.revision
+      || !pickupDirections(job) || data.reviewed_route?.id !== job.reviewed_route?.id
+      || data.reviewed_approach?.id !== job.reviewed_approach?.id) return null;
+  return pickupDirections(data)?.sections[0]?.url || null;
+}

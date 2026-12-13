@@ -16,8 +16,9 @@ from .custody import Conflict, STEPS, record
 from .dispatch import assign, before_pickup, can_dispatch
 from .eligibility import eligible_pairings
 from .models import Assignment, CustodyEvent, Decision, DirectTask, Driver, Pairing, Vehicle, VehicleLimits, Zone, RouteReview
-from .models import ApproachReview, Availability, DispatchMode, Offer, OfferRound
+from .models import ApproachReview, Availability, DispatchMode, NavigationApproval, Offer, OfferRound
 from .offers import operate
+from .navigation import bind, latest_fix
 from .matching import Match, fixes
 from .approach import assess_approach, latest_reviews, location_error, zone_key
 from .routing import active_zones, assess, valid_point
@@ -247,7 +248,13 @@ class ApproachForm(forms.Form):
         decision = assess(task, pair.vehicle, review, zones)
         if decision.state != "Eligible":
             raise ValidationError(str(decision))
+        current = task.assignments.filter(ended_at=None, pairing=pair).first()
         fix = Availability.objects.filter(driver=driver).first()
+        if current and driver.kind == Driver.Kind.PARTNER:
+            fix = latest_fix(current)
+            if fix and not isinstance(fix, Availability):
+                fix.pairing_id = pair.pk
+                fix.session = None
         kind = pair.vehicle.limits.kind
         row = ApproachReview(review=review, reviewer=actor, pickup=review.pickup_pin,
             vehicle_kind=kind, zone_key=zone_key(zones, kind), session=fix.session if fix else None,
@@ -261,6 +268,8 @@ class ApproachForm(forms.Form):
         if decision.state != "Eligible":
             raise ValidationError(decision.reason)
         row.save(force_insert=True)
+        if current:
+            bind(current, review, row, decision, zones, fix)
 
 
 class ReleaseForm(forms.Form):
@@ -317,6 +326,20 @@ class DispatchAdmin(OperationsAdmin):
         history = list(task.assignments.select_related("pairing__driver__user", "pairing__vehicle", "dispatcher")
                        .order_by("-version"))
         current = history[0] if history else None
+        clearance = current.navigation.order_by("-pk").first() if current else None
+        if "withdraw" in request.POST:
+            reason = request.POST.get("reason", "").strip()
+            with transaction.atomic():
+                locked = DirectTask.objects.select_for_update().get(pk=task.pk)
+                live = locked.assignments.filter(ended_at=None).first()
+                nav = live.navigation.order_by("-pk").first() if live else None
+                if (nav and not nav.withdrawn_at and str(nav.pk) == request.POST["withdraw"]
+                        and before_pickup(locked) and 0 < len(reason) <= 300):
+                    nav.withdrawn_at, nav.withdrawn_by, nav.withdrawal_reason = timezone.now(), request.user, reason
+                    nav.save(update_fields=["withdrawn_at", "withdrawn_by", "withdrawal_reason"])
+                else:
+                    self.message_user(request, "Check the current approval and enter a reason.", level="error")
+            return redirect(request.path)
         events = CustodyEvent.objects.filter(assignment__task=task).select_related("actor", "assignment").order_by("-pk")
         last = events.first()
         paused = last and last.assignment == current and last.action in ("problem", "reschedule", "recovery")
@@ -403,6 +426,9 @@ class DispatchAdmin(OperationsAdmin):
             **self.admin_site.each_context(request), "title": f"Dispatch {task.tracking_id}", "task": task,
             "rounds": Paginator(rounds, 10).get_page(request.GET.get("page")), "latest": latest,
             "release": release, "ready": not current and before_pickup(task) and Match(task).ready(),
+            "withdrawals": NavigationApproval.objects.filter(assignment__task=task, withdrawn_at__isnull=False)
+                .select_related("withdrawn_by", "assignment").order_by("-pk"),
+            "clearance": clearance, "job_position": latest_fix(current) if current and before_pickup(task) else None,
             "approach_form": approach_form,
             "approaches": ApproachReview.objects.filter(review__task=task).select_related(
                 "pairing__driver__user", "pairing__vehicle", "reviewer").order_by("-pk"),

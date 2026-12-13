@@ -1,9 +1,10 @@
-from drivers.inbox import AvailabilityView, Inbox, Respond, Receipt
+from drivers.inbox import JobLocation, AvailabilityView, Inbox, Respond, Receipt
 from django.contrib import admin
 from django.urls import include, path
 from drivers.views import ActionReceipt, JobAction, ProofView, DriverStatus, VehicleAccess, Today, JobDetail
 
 urlpatterns = [
+    path("driver/jobs/<int:assignment_id>/location", JobLocation.as_view()),
     path("driver/jobs/<int:assignment_id>/actions", JobAction.as_view()),
     path("driver/jobs/<int:assignment_id>/actions/<int:version>/<uuid:request_id>", ActionReceipt.as_view()),
     path("deliveries/<str:tracking_id>/proof", ProofView.as_view()),

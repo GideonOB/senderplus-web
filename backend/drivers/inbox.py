@@ -4,6 +4,7 @@ from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Prefetch
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.response import Response
@@ -11,10 +12,12 @@ from rest_framework.response import Response
 from .eligibility import eligible_pairings
 from .matching import Match, fixes
 from .approach import location_error
-from .models import ApproachReview, Availability, Driver, Offer, RouteReview
+from .models import ApproachReview, Availability, DirectTask, Driver, NavigationFix, Offer, RouteReview
+from .custody import progress
+from .navigation import evaluate, latest_fix
 from .offers import respond
-from .routing import active_zones
-from .views import DriverStatus
+from .routing import active_zones, assess
+from .views import DriverStatus, current_jobs
 
 
 def partner(user, lock=False, leaving=False):
@@ -25,12 +28,42 @@ def partner(user, lock=False, leaving=False):
     return driver
 
 
-class Location(serializers.Serializer):
-    vehicle = serializers.IntegerField(min_value=1)
+class Coordinates(serializers.Serializer):
     latitude = serializers.FloatField(min_value=-90, max_value=90)
     longitude = serializers.FloatField(min_value=-180, max_value=180)
     accuracy = serializers.FloatField(min_value=0)
     captured_at = serializers.DateTimeField()
+
+
+class JobLocation(DriverStatus):
+    http_method_names = ["post", "options"]
+
+    @transaction.atomic
+    def post(self, request, assignment_id):
+        jobs = current_jobs(request.user)
+        task_id = get_object_or_404(jobs, pk=assignment_id).task_id
+        task = DirectTask.objects.select_for_update().get(pk=task_id)
+        row = get_object_or_404(current_jobs(request.user), pk=assignment_id)
+        if progress(row)["stage"] != "assigned":
+            return Response({"detail": "Refresh this job."}, status=409)
+        data = Coordinates(data=request.data)
+        data.is_valid(raise_exception=True)
+        fix = NavigationFix(assignment=row, **data.validated_data)
+        last = latest_fix(row)
+        if location_error(fix, timezone.now()) or (last and last.captured_at > fix.captured_at):
+            return Response({"detail": "Refresh GPS in an open area."}, status=400)
+        NavigationFix.objects.update_or_create(assignment=row, defaults={
+            **data.validated_data, "received_at": fix.received_at})
+        review = task.route_reviews.order_by("-pk").first()
+        zones = list(active_zones())
+        status = "review"
+        if assess(task, row.pairing.vehicle, review, zones).state == "Eligible":
+            status, _ = evaluate(row, review, zones, fix, confirm=True)
+        return Response({"approach_status": status})
+
+
+class Location(Coordinates):
+    vehicle = serializers.IntegerField(min_value=1)
     session = serializers.UUIDField(required=False)
 
 
@@ -42,7 +75,15 @@ class AvailabilityView(DriverStatus):
         leaving = request.data.get("offline") is True
         driver = partner(request.user, lock=True, leaving=leaving)
         if leaving:
-            Availability.objects.filter(driver=driver).delete()
+            live = Availability.objects.filter(driver=driver).first()
+            # Never revert to an older job position (possibly outside a
+            # restriction) when the driver stops receiving offers.
+            if live:
+                fields = ("latitude", "longitude", "accuracy", "captured_at", "received_at")
+                NavigationFix.objects.filter(assignment__pairing_id=live.pairing_id,
+                    assignment__ended_at=None, captured_at__lt=live.captured_at).update(
+                    **{key: getattr(live, key) for key in fields})
+                live.delete()
             return Response({"online": False})
         data = Location(data=request.data)
         data.is_valid(raise_exception=True)

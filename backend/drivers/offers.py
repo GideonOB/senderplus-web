@@ -11,7 +11,7 @@ from django.utils import timezone
 from .approach import latest_reviews
 from .dispatch import before_pickup, can_dispatch, claim
 from .matching import Match, fingerprint, fixes
-from .models import Availability, DirectTask, DispatchMode, Driver, Offer, OfferRound
+from .models import Availability, DirectTask, DispatchMode, Driver, NavigationFix, Offer, OfferRound
 
 
 def close(wave, state, reason, actor=None):
@@ -157,5 +157,6 @@ def process_due(limit):
                 if wave:
                     advance(wave, task)
     # Delete only fixes still stale at write time, even if the phone just refreshed.
-    stale = Availability.objects.filter(captured_at__lt=timezone.now() - timedelta(seconds=settings.DRIVER_LOCATION_SECONDS))
-    stale.filter(pk__in=list(stale.values_list("pk", flat=True)[:limit])).delete()
+    for model in (Availability, NavigationFix):
+        stale = model.objects.filter(captured_at__lt=timezone.now() - timedelta(seconds=settings.DRIVER_LOCATION_SECONDS))
+        stale.filter(pk__in=list(stale.values_list("pk", flat=True)[:limit])).delete()

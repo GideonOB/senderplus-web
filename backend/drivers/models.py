@@ -337,3 +337,36 @@ class ApproachReview(models.Model):
     class Meta:
         default_permissions = ()
         indexes = [models.Index(fields=["review", "pairing", "-id"], name="latest_approach")]
+
+
+class NavigationApproval(models.Model):
+    assignment = models.ForeignKey(Assignment, related_name="navigation", on_delete=models.PROTECT)
+    review = models.ForeignKey(RouteReview, on_delete=models.PROTECT)
+    evidence = models.ForeignKey(ApproachReview, null=True, on_delete=models.PROTECT)
+    vehicle_kind = models.CharField(max_length=20)
+    pickup = models.JSONField()
+    points = models.JSONField(default=list)
+    distance_km = models.FloatField(null=True)
+    zone_key = models.CharField(max_length=64)
+    approved_at = models.DateTimeField(auto_now_add=True)
+    progress_m = models.FloatField(default=0)
+    confirmed_at = models.DateTimeField(default=timezone.now)
+    withdrawn_at = models.DateTimeField(null=True)
+    withdrawn_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+    withdrawal_reason = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        default_permissions = ()
+
+
+class NavigationFix(models.Model):
+    """One short-lived position per job. No offer availability implied."""
+    assignment = models.OneToOneField(Assignment, on_delete=models.CASCADE)
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    accuracy = models.FloatField()
+    captured_at = models.DateTimeField(db_index=True)
+    received_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        default_permissions = ()

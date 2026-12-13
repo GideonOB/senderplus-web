@@ -5,11 +5,12 @@ from django.utils import timezone
 
 from accounts.models import UserRole
 from packages.models import Package, GENERAL_STATUS_ORDER, DOORSTEP_STATUS_ORDER, STATUS_ORDER
-from .approach import current_approach
+from .approach import assess_approach
+from .navigation import bind
 from .eligibility import eligible_pairings
 from .matching import commitments
-from .models import Assignment, DirectTask, Driver
-from .routing import assess
+from .models import Assignment, Availability, DirectTask, Driver, NavigationFix
+from .routing import active_zones, assess
 
 
 def can_dispatch(user):
@@ -65,10 +66,13 @@ def claim(task, request_id, payload, deadline=None):
     if not pair:
         raise ValidationError("This driver and vehicle are no longer eligible.")
     review = task.route_reviews.order_by("-pk").first()
-    decision = assess(task, pair.vehicle, review)
+    zones = list(active_zones())
+    decision = assess(task, pair.vehicle, review, zones)
     if decision.state != "Eligible":
         raise ValidationError(str(decision))
-    approach = current_approach(review, pair)
+    evidence = review.approaches.filter(pairing=pair).order_by("-pk").first()
+    fix = Availability.objects.filter(driver=driver).first()
+    approach = assess_approach(review, pair, fix, zones, evidence)
     if approach.state != "Eligible":
         raise ValidationError(f"{approach.state}: {approach.reason}")
     if current:
@@ -76,8 +80,11 @@ def claim(task, request_id, payload, deadline=None):
             raise ValidationError("Enter a reason for reassignment.")
         if current.pairing_id == pairing_id:
             raise ValidationError("Select a different driver or vehicle for reassignment.")
+        NavigationFix.objects.filter(assignment=current).delete()
         current.ended_at = timezone.now()
         current.save(update_fields=["ended_at"])
     if deadline and timezone.now() >= deadline:
         raise ValidationError("Offer expired.")
-    return Assignment.objects.create(task=task, request_id=request_id, **payload)
+    row = Assignment.objects.create(task=task, request_id=request_id, **payload)
+    bind(row, review, evidence, approach, zones, fix)
+    return row
