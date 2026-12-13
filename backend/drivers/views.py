@@ -13,6 +13,7 @@ from accounts.supabase_auth import SupabaseAuthentication
 from packages.models import TERMINAL_STATUSES, PrivateMedia
 from packages.media_views import ParcelPhotoView, grant_photo
 from packages.photo_parser import BoundedPhotoParser
+from .approach import current_approach
 from .custody import ActionInput, authorized_jobs, progress, record
 from .eligibility import current_state, eligible_pairings
 from .models import CustodyEvent, Driver
@@ -80,6 +81,10 @@ class JobDetail(DriverStatus):
         # available, but only offer navigation for the currently eligible route.
         if assess(booking, row.pairing.vehicle, review).state == "Eligible":
             state["reviewed_route"] = {"id": review.pk, "waypoints": review.waypoints}
+            if state["stage"] == "assigned":
+                approach = current_approach(review, row.pairing)
+                state["approach_review_required"] = approach.state != "Eligible"
+                state["reviewed_approach"] = approach.navigation()
         else:
             state["reviewed_route"] = None
             state["route_review_required"] = True

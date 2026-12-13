@@ -9,7 +9,8 @@ from rest_framework import serializers
 from rest_framework.response import Response
 
 from .eligibility import eligible_pairings
-from .matching import Match, fixes, location_error
+from .matching import Match, fixes
+from .approach import location_error
 from .models import Availability, Driver, Offer, RouteReview
 from .offers import respond
 from .routing import active_zones

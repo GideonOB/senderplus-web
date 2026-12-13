@@ -64,6 +64,19 @@ export function reviewedDirections(job) {
   const route = job.reviewed_route;
   if (job.route_review_required || !route?.id || !Array.isArray(route.waypoints)) return null;
   const points = [job.pickup?.pin, ...route.waypoints, job.delivery?.pin];
+  return mapSections(points);
+}
+
+export function pickupDirections(job) {
+  if (job.stage !== 'assigned' || job.approach_review_required !== false || !reviewedDirections(job)) return null;
+  const route = job.reviewed_approach;
+  // Only an explicit server clearance without a required road route permits a direct handoff.
+  if (route === null) return { points: [], sections: [{ start: 0, end: 0, url: stopDirections(job.pickup) }] };
+  if (!route?.id || !Array.isArray(route.waypoints)) return null;
+  return mapSections([route.origin, ...route.waypoints, job.pickup.pin]);
+}
+
+function mapSections(points) {
   if (!points.every(validPin)) return null;
 
   // Maps URLs support three intermediate stops in mobile browsers. The
@@ -84,11 +97,13 @@ export function reviewedDirections(job) {
 
 // A detail screen can stay open while dispatch changes the route or vehicle.
 // Review IDs are immutable. An ineligible route has no ID on the fresh read.
-export async function routeIsCurrent(base, token, job, signal, request = fetch) {
+export async function routeIsCurrent(base, token, job, signal, request = fetch, pickup = false) {
   const { data } = await getJobData(base, token, job.id, signal, request);
   return data?.id === job.id && data.version === job.version && data.revision === job.revision
     && !!data.reviewed_route && data.reviewed_route.id === job.reviewed_route?.id
-    && !data.route_review_required;
+    && !data.route_review_required
+    && (!pickup || (!!pickupDirections(data) && !!pickupDirections(job)
+      && data.reviewed_approach?.id === job.reviewed_approach?.id));
 }
 
 export async function getJobData(base, token, id, signal, request = fetch) {

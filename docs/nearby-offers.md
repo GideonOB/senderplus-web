@@ -47,7 +47,8 @@ An expired session starts again. No demo users have preset passwords.
 Sign into /admin/ as demo-dispatch. Open Drivers → Partner availability to
 see vehicles, accuracy, workload and freshness. Use Dispatch bookings to
 find the first ordinary Accra reference. Release for immediate pickup with
-a test fee of GHS 40. The first offer goes to partner 0 for GHS 26.00.
+a test fee of GHS 40. The first offer goes to van partner 1 for GHS 26.00.
+Partner 0 drives a restricted e-rickshaw and needs approach verification.
 
 For a repeatable device-free exercise run `python manage.py shell` in a
 third terminal. The Django test client authenticates local fixture users
@@ -73,7 +74,7 @@ def send(c, item, action):
     response = c.post(path + "/respond", dict(action=action, request_id=key), format="json")
     return response.data, path + "/responses/" + key
 
-a, b = phone(0), phone(1)
+a, b = phone(1), phone(2)
 print(inbox(a))
 print(send(a, inbox(a)[0], "ignore"))
 print(inbox(b))
@@ -107,6 +108,113 @@ print(inbox(b))
    connectivity during acceptance and reconnect. Verify the receipt and Today
    before travelling. No payment occurs.
 
+## Prompt 5A · Driver to pickup
+
+Apply `python manage.py migrate` before deploying the API and update the
+driver build before field use. Migration `drivers.0006_approach_reviews`
+adds ApproachReview and a route/pairing index. Earlier approvals, bookings,
+assignments and custody remain intact. Review pending restricted assignments
+before departure. A pending offer without sufficient evidence will be hidden
+and withdrawn on recheck. No new environment variables or paid services.
+
+### Dispatch procedure
+
+1. In **Dispatch bookings**, verify the pickup-to-delivery route as before.
+   Check the pairing selector for the current decision and the round history
+   for exclusions. Only dispatchers and superusers can record an approach.
+2. For a partner, have the driver go online with the intended vehicle and
+   refresh GPS. This applies to manual assignment too. An ordinary unrestricted
+   vehicle with clear coverage and ample range needs no staff road review.
+   Fleet vehicles stay staff-managed. Under **Verify driver approach to pickup**,
+   enter the fleet driver's freshly confirmed position and accuracy. For an
+   unrestricted fleet vehicle, leave distance and waypoints empty to check
+   range automatically from the origin alone.
+3. For a restricted vehicle or uncertain range, verify the actual roads.
+   Select the pairing, use the fresh origin shown for that partner or the
+   confirmed fleet position, and enter intermediate points in travel order
+   as JSON, omitting the endpoints. Include enough points to describe every
+   relevant turn. Supply the verified road distance, source and reason.
+   Confirm and save. The entire line, including the connection to the
+   current position, must stay in the service area and clear all exclusion
+   polygons and restricted road corridors. There is no staff bypass.
+4. Check the recorded decision and release a new round after escalation,
+   or save the manual assignment. The history retains the dispatcher's
+   identity, timestamp, source, reason and scoped geometry. Limit access to
+   this sensitive audit data. Normal GPS updates replace the latest reading
+   and do not append points to this history.
+
+The same check runs during ranking, inbox reads, pending offer processing,
+locked acceptance, manual claims and private pickup navigation. Both GPS
+capture and receipt must be fresh. The pickup and origin must share an
+unambiguous active service area. An origin on or inside a vehicle exclusion
+is blocked. If its accuracy radius touches an exclusion or service boundary,
+request review. The local Ghana approximation scales latitude by 110,000
+metres per degree and longitude by that scale times the cosine of the
+largest absolute latitude, with an additional 1% uncertainty buffer.
+Use a suitable projection before expanding to other geographies.
+
+When a vehicle has active restrictions in the pickup service area, even a
+clear straight line requires road evidence. An intersecting straight line
+requires verification of a detour. Only verified road geometry can establish
+a restricted road crossing. Staff evidence binds to the pairing, vehicle
+class, availability session, origin, pickup, delivery review revision and
+the active service and applicable exclusion revisions. Recheck after movement,
+a new session, a vehicle change, a corrected route or changed zones. A fresh
+review supersedes earlier evidence. The fleet origin expires with the GPS
+freshness window. Confirm it immediately before assignment and departure.
+
+### Range and future road estimates
+
+The reviewed delivery distance and approach must fit usable range. Exceeding
+range on the lower bound or verified road length blocks the trip. The pilot
+adds origin uncertainty and a reserve. If the margin is exhausted, dispatch
+must review range or select another vehicle. With no road evidence an
+unrestricted vehicle uses a padded geographic lower bound for screening.
+The padding is a development assumption and cannot guarantee road mileage.
+
+| Django setting | Pilot default |
+| --- | --- |
+| DRIVER_APPROACH_TTL_SECONDS | 900 seconds for verified geometry |
+| DRIVER_ORIGIN_TOLERANCE_M | 50 metres from the verified origin |
+| DRIVER_RANGE_RESERVE_KM | 2 km extra range required |
+| DRIVER_APPROACH_FACTOR | 1.5 times geographic distance without road evidence |
+
+`drivers.route_provider.estimate` is local and disabled by default. An
+approved adapter can return a RoadRoute for the exact vehicle class and
+endpoints, including ordered geometry, road kilometres, optional minutes,
+provider ID, timezone-aware calculation time and verification state. Stale,
+incomplete or unverified evidence requires review. No driver or customer
+coordinates are sent to a routing provider. Google Maps links pass stops to
+the app selected by the driver. They supply no verified geometry and cannot
+enforce vehicle restrictions.
+
+### Fictional detour
+
+Use an unused ordinary Accra booking from the local pilot. Pause demo fix
+refreshes. In the same local shell as above run
+
+```python
+from drivers.management.commands.offer_demo import locate
+from drivers.models import Pairing
+pair = Pairing.objects.get(driver__user__username="demo-accra-0")
+locate(pair, 0, 5.535, -0.165)  # inside synthetic Trasacco Valley
+```
+
+Reload dispatch and check the blocked pairing. Try longitude -0.17005 at the
+same latitude to see the 12 m accuracy circle overlap the boundary. Now run
+`locate(pair, 0, 5.55, -0.15)`. The straight line to [5.51, -0.19] crosses
+the square. A submitted direct road with no waypoints is blocked. Verify
+the fictional detour via `[[5.55,-0.18],[5.55,-0.19]]`, 10 km, using
+“Fixture survey” as source and “Western detour” as reason. Check eligibility
+and assign manually. Verify separate pickup and delivery sections as the
+assignee. Move the fix back into the exclusion and refresh before arrival.
+Pickup navigation is withheld while manual directions remain available.
+
+For a rollback stop releases and the processor, back up the evidence and
+restore compatible application code. Prefer retaining the additive table.
+Running `python manage.py migrate drivers 0005` with this code removes
+approach history. Only do this if that data can be discarded.
+
 ## Authority and lifecycle
 
 Only active staff dispatchers and superusers can release, cancel, inspect
@@ -119,8 +227,7 @@ evidence, e-rickshaw exclusions and uncertain fit remain subject to Prompt 4.
 Matching checks the current account, driver role, independent status, three
 approvals, exact selected pairing, consent session, GPS age and accuracy,
 pickup service area, radius, active assignments and vehicle assessment.
-Range must also cover the straight-line lower bound to pickup. This is not
-a driving estimate. The pickup_minutes adapter currently returns no estimate.
+Apply the combined range policy above. The road adapter currently returns no estimate.
 When an approved provider supplies reliable estimates for the whole pool,
 rank by minutes, then geographic distance, then driver ID. Otherwise rank by
 distance and ID. The driver sees approximate distance and reviewed journey
@@ -205,7 +312,7 @@ web and worker code and rebuild the Expo client with expo-location.
 To roll back, disable releases, cancel open rounds, stop the worker and
 restore the previous application. Prefer leaving the additive tables intact.
 Only after preserving audit and quote data, use the new code's
-`python manage.py migrate drivers 0004` to drop these four tables. Existing
+`python manage.py migrate drivers 0004` to drop all five offer and approach tables. Existing
 assignments, custody, tracking, route reviews and approvals remain.
 
 Run `python manage.py test` on PostgreSQL with local test settings. From

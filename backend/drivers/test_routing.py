@@ -13,7 +13,7 @@ from .custody import Conflict, record
 from .dispatch import assign
 from .models import Assignment, RouteReview, Vehicle, Zone
 from .routing import active_zones, assess
-from .test_dispatch import approved, dispatcher, User
+from .test_dispatch import approved, confirm_origin, dispatcher, User
 
 
 @override_settings(DRIVER_TEST_ZONES=True)
@@ -37,6 +37,7 @@ class RouteTests(TestCase):
         self.client.force_login(self.actor)
 
     def assign(self):
+        confirm_origin(self.review, self.pair)
         return assign(self.task.pk, self.actor, self.pair.pk, 0, uuid4())
 
     def test_both_endpoints_and_road(self):
@@ -169,6 +170,7 @@ class RouteTests(TestCase):
         self.review.refresh_from_db()
         self.assertTrue(self.review.roads_checked)
         self.assertEqual(self.review.delivery_pin, [5.51, -0.12])
+        confirm_origin(latest, other)
         assign(self.task.pk, self.actor, other.pk, row.version, uuid4(), "Shift change")
         self.assertEqual(api.get(path).status_code, 404)
 

@@ -1,50 +1,27 @@
 """Offer filters shared by ranking, inbox and final claim. No customer text here."""
 import hashlib
 import json
-from datetime import timedelta
 
 from django.conf import settings
 from django.db.models import Exists, OuterRef
-from django.utils import timezone
-from shapely.geometry import Point, Polygon
 
 from packages.models import TERMINAL_STATUSES
 from packages.serializers import CONTENTS
 from .eligibility import eligible_pairings
 from .models import Assignment, Availability, Driver, LOADS
-from .routing import REQUIRED, active_zones, assess, kilometres
+from .approach import assess_approach, latest_reviews, service_zone
+from .routing import active_zones, assess, kilometres
 
 
 def commitments():
     return Assignment.objects.filter(ended_at=None).exclude(task__status__in=TERMINAL_STATUSES)
 
 
-def location_error(fix, now):
-    cutoff = now - timedelta(seconds=settings.DRIVER_LOCATION_SECONDS)
-    if fix.captured_at < cutoff or fix.captured_at > now + timedelta(seconds=10) or (
-            fix.received_at and fix.received_at < cutoff):
-        return "Location is stale. Refresh GPS and check device time."
-    if not 0 < fix.accuracy <= settings.DRIVER_ACCURACY_METRES:
-        return "GPS accuracy is poor. Move into open space and retry."
-    return ""
-
-
 def fixes():
-    return Availability.objects.select_related("pairing__vehicle__limits", "driver__user").annotate(
+    return Availability.objects.select_related("pairing__vehicle__limits", "driver__user", "pairing__driver").annotate(
         approved=Exists(eligible_pairings().filter(pk=OuterRef("pairing_id"), driver_id=OuterRef("driver_id"))),
         busy=Exists(commitments().filter(pairing__driver_id=OuterRef("driver_id"))),
     )
-
-
-def service_zone(point, zones):
-    matches = [zone for zone in zones if not zone.restriction and zone.region in REQUIRED
-               and point and Polygon(zone.boundary).covers(Point(point))]
-    return matches[0] if len(matches) == 1 else None
-
-
-def pickup_minutes(origin, destination):
-    """Future provider adapter. Return None unless a reliable road ETA exists."""
-    return None
 
 
 def fingerprint(task, review):
@@ -60,6 +37,7 @@ def fingerprint(task, review):
 class Match:
     def __init__(self, task, zones=None):
         self.task = task
+        self.evidence = None
         if hasattr(task, "latest_review"):
             self.review = next(iter(task.latest_review), None)
         else:
@@ -84,22 +62,20 @@ class Match:
             return "Approval changed"
         if fix.busy or settings.DRIVER_ACTIVE_LIMIT < 1:
             return "Current job or intake paused"
-        error = location_error(fix, timezone.now())
-        if error:
-            return error
         origin = [fix.latitude, fix.longitude]
-        if service_zone(origin, self.zones) != self.pickup:
-            return "Outside pickup service area"
         fix.distance = kilometres(origin, self.review.pickup_pin)
-        if fix.distance > settings.DRIVER_RADIUS_KM:
-            return "Outside search radius"
         vehicle = fix.pairing.vehicle
         result = assess(self.task, vehicle, self.review, self.zones)
         if result.state != "Eligible":
             return str(result)
-        if fix.distance + float(self.review.distance_km) > float(vehicle.limits.usable_km):
-            return "Insufficient range including approach"
-        fix.minutes = pickup_minutes(origin, self.review.pickup_pin)
+        if self.evidence is None:
+            self.evidence = latest_reviews(self.review)
+        approach = assess_approach(self.review, fix.pairing, fix, self.zones, self.evidence.get(fix.pairing_id))
+        if approach.state != "Eligible":
+            return f"{approach.state}: {approach.reason}"
+        if fix.distance > settings.DRIVER_RADIUS_KM:
+            return "Outside search radius"
+        fix.minutes = approach.minutes
         return ""
 
     def ranked(self, wave, limit):
