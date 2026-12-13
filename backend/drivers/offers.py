@@ -8,6 +8,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from .approach import latest_reviews
 from .dispatch import before_pickup, can_dispatch, claim
 from .matching import Match, fingerprint, fixes
 from .models import Availability, DirectTask, DispatchMode, Driver, Offer, OfferRound
@@ -75,6 +76,8 @@ def advance(wave, task):
         return close(wave, "review", "Booking, service area or route changed")
     pending = list(wave.offers.filter(outcome="pending"))
     pool = {f.driver_id: f for f in fixes().filter(driver_id__in=[o.driver_id for o in pending])}
+    if pending:
+        match.evidence = latest_reviews(match.review, [o.pairing_id for o in pending])
     deadline = None
     for offer in pending:
         if timezone.now() >= offer.deadline:

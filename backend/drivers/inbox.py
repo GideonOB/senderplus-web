@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from .eligibility import eligible_pairings
 from .matching import Match, fixes
 from .approach import location_error
-from .models import Availability, Driver, Offer, RouteReview
+from .models import ApproachReview, Availability, Driver, Offer, RouteReview
 from .offers import respond
 from .routing import active_zones
 from .views import DriverStatus
@@ -78,8 +78,14 @@ class Inbox(DriverStatus):
             reviews = Prefetch("round__task__route_reviews", queryset=RouteReview.objects.order_by("-pk")[:1],
                                to_attr="latest_review")
             zones = active_zones()
-            for offer in pending.prefetch_related(reviews)[:20]:
+            batch = list(pending.prefetch_related(reviews)[:20])
+            ids = [r.pk for o in batch for r in o.round.task.latest_review]
+            evidence = {r.review_id: r for r in ApproachReview.objects.filter(
+                review_id__in=ids, pairing_id=fix.pairing_id).order_by("pk")}
+            for offer in batch:
                 match = Match(offer.round.task, zones)
+                if match.review:
+                    match.evidence = {fix.pairing_id: evidence.get(match.review.pk)}
                 if match.current(offer.round) and not match.exclusion(fix, offer):
                     cards.append(match.preview(offer, fix))
         recent = owned.exclude(outcome="pending").order_by("-resolved_at").values("id", "outcome")[:20]

@@ -6,7 +6,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.forms.models import model_to_dict
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
 from django.utils import timezone
@@ -58,12 +58,10 @@ class DispatchForm(forms.Form):
     version = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
     request_id = forms.UUIDField(widget=forms.HiddenInput)
 
-    def __init__(self, *args, task, review, **kwargs):
+    def __init__(self, *args, task, review, pairs, positions, **kwargs):
         super().__init__(*args, **kwargs)
         zones = list(active_zones())
-        pairs = eligible_pairings().select_related("driver__user", "vehicle__limits").order_by("driver__user__username", "vehicle__label")
-        evidence = latest_reviews(review) if review else {}
-        positions = {f.pairing_id: f for f in Availability.objects.all()}
+        evidence = latest_reviews(review, [p.pk for p in pairs]) if review else {}
 
         def suitability(pair):
             delivery = assess(task, pair.vehicle, review, zones)
@@ -348,9 +346,20 @@ class DispatchAdmin(OperationsAdmin):
             except ValidationError as exc:
                 self.message_user(request, exc.messages[0], level="error")
             return redirect(request.path)
+        query = request.GET.get("partner", "").strip()[:80]
+        options = eligible_pairings().select_related("driver__user", "vehicle__limits")
+        if query:
+            search = Q(driver__user__username__icontains=query) | Q(vehicle__label__icontains=query)
+            if query.isdecimal() and len(query) < 18:
+                search |= Q(driver_id=int(query))
+            options = options.filter(search)
+        pairs = list(options.order_by("pk")[:50])
+        positions = {fix.pairing_id: fix for fix in Availability.objects.filter(
+            pairing_id__in=[p.pk for p in pairs]).select_related("pairing__vehicle", "pairing__driver__user")}
         verifying = "approach" in request.POST
         approach_form = ApproachForm(request.POST if verifying else None, initial={
             "review_id": review.pk if review else 0, "configuration": zone_key(active_zones(), None)})
+        approach_form.fields["pairing"].widget.choices = [("", "Select a pairing")] + [(p.pk, str(p)) for p in pairs]
         if approach_form.is_valid():
             try:
                 approach_form.record(task.pk, request.user)
@@ -379,7 +388,7 @@ class DispatchAdmin(OperationsAdmin):
                     update.save(force_insert=True)
                     return redirect(request.path)
         form = DispatchForm(request.POST if request.method == "POST" and not verifying and not responding and not correcting and "release" not in request.POST else None,
-                            task=task, review=review, initial={
+                            task=task, review=review, pairs=pairs, positions=positions, initial={
             "version": current.version if current else 0, "request_id": uuid4(),
         })
         if form.is_valid():
@@ -397,7 +406,7 @@ class DispatchAdmin(OperationsAdmin):
             "approach_form": approach_form,
             "approaches": ApproachReview.objects.filter(review__task=task).select_related(
                 "pairing__driver__user", "pairing__vehicle", "reviewer").order_by("-pk"),
-            "origins": fixes().filter(approved=True).select_related("pairing__driver__user"),
+            "origins": positions.values(), "query": query,
             "directions": directions, "reviews": reviews,
             "assessment": assess(task, current.pairing.vehicle, review) if current else None,
             "events": events, "response_form": response_form, "paused": paused,

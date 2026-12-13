@@ -4,6 +4,10 @@
 <p>Pickup · {{ task.sender_address }} · {{ task.pickup_area }} · {{ task.pickup_gps }} · {{ task.pickup_instructions }}</p>
 <p>Delivery · {{ task.recipient_address }} · {{ task.delivery_area }} · {{ task.delivery_gps }} · {{ task.delivery_instructions }}</p>
 <p>Load · {{ task.weight|default_if_none:"Unknown" }} kg · {{ task.packed_size }} · {{ task.parcel_count }} pieces · {{ task.dimensions }} · {{ task.handling }} · Clarification required: {{ task.clarification_required|yesno:"Yes,No" }}</p>
+{% if before_pickup %}
+<form method="get"><label>Driver ID, username or vehicle (first 50 approved pairings)
+<input name="partner" value="{{ query }}"></label><button>Find pairings</button></form>
+{% endif %}
 {% if before_pickup and reviews %}
 <details{% if approach_form.errors %} open{% endif %}>
 <summary>Verify driver approach to pickup</summary>
@@ -16,6 +20,7 @@
 {% for item in approaches %}<p>{{ item.recorded_at }} · {{ item.reviewer }} · {{ item.pairing }} · Route #{{ item.review_id }} · {{ item.source }} · {{ item.reason }} · {{ item.origin }} ±{{ item.accuracy }} m → {{ item.waypoints }} → {{ item.pickup }} · {% if item.distance_km == None %}Origin only{% else %}{{ item.distance_km }} km{% endif %}</p>{% empty %}No approach reviews{% endfor %}
 </details>
 <h2>Nearby offers · immediate deliveries</h2>
+<p>Search checks available, approved, idle partners with fresh accurate GPS in the pickup area and radius. Up to 20 detailed exclusions are shown per search. Use Find pairings to investigate an individual driver.</p>
 {% if latest.state == "open" %}
 <form method="post">{% csrf_token %}<button name="cancel" value="{{ latest.pk }}">Cancel outstanding offers</button></form>
 {% elif ready %}

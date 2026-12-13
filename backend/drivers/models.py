@@ -1,3 +1,7 @@
+from functools import cached_property
+from math import cos, radians
+
+from shapely.geometry import Polygon
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -169,6 +173,17 @@ class Zone(models.Model):
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, editable=False, null=True)
     recorded_at = models.DateTimeField(auto_now_add=True)
 
+    # Zone rows are immutable revisions. Geometry lives only as long as
+    # the ORM objects loaded for this operation.
+    @cached_property
+    def polygon(self):
+        return Polygon(self.boundary)
+
+    @cached_property
+    def metric_boundary(self):
+        scale = 110000 * cos(radians(max(abs(p[0]) for p in self.boundary)))
+        return scale, Polygon([(lat*110000, lon*scale) for lat, lon in self.boundary]).boundary
+
     def clean(self):
         from .routing import validate_boundary
         validate_boundary(self.boundary)
@@ -229,6 +244,7 @@ class Availability(models.Model):
     class Meta:
         default_permissions = ()
         verbose_name_plural = "partner availability"
+        indexes = [models.Index(fields=["latitude", "longitude"], name="availability_lat_lon")]
 
 
 class DispatchMode(models.Model):

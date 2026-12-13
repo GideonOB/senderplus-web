@@ -132,7 +132,7 @@ class OfferTests(Pilot, TestCase):
         Availability.objects.exclude(driver=self.a.driver).update(captured_at=timezone.now()-timedelta(hours=1))
         wave = self.release()
         self.assertEqual(wave.state, "review")
-        self.assertEqual(len(wave.exclusions[0]), 6)
+        self.assertEqual(wave.exclusions[0], {})  # stale and inaccurate rows never leave SQL
         self.client.force_login(self.staff)
         self.assertContains(self.client.get(reverse("admin:drivers_directtask_changelist")), "REVIEW")
 
@@ -227,7 +227,7 @@ class OfferTests(Pilot, TestCase):
         locate(self.b, 1)
         VehicleLimits.objects.filter(vehicle=self.b.vehicle).update(usable_km=15)
         wave = self.release(booking(self.staff))
-        self.assertIn("Outside pickup", str(wave.exclusions))
+        self.assertNotIn(str(self.a.driver_id), wave.exclusions[0])  # unrelated region
         self.assertIn("approach", str(wave.exclusions))
         self.assertEqual(wave.offers.get().driver, self.pairs[2].driver)
 
