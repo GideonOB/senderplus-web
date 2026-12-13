@@ -1,3 +1,7 @@
+from functools import cached_property
+from math import cos, radians
+
+from shapely.geometry import Polygon
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -169,6 +173,17 @@ class Zone(models.Model):
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, editable=False, null=True)
     recorded_at = models.DateTimeField(auto_now_add=True)
 
+    # Zone rows are immutable revisions. Geometry lives only as long as
+    # the ORM objects loaded for this operation.
+    @cached_property
+    def polygon(self):
+        return Polygon(self.boundary)
+
+    @cached_property
+    def metric_boundary(self):
+        scale = 110000 * cos(radians(max(abs(p[0]) for p in self.boundary)))
+        return scale, Polygon([(lat*110000, lon*scale) for lat, lon in self.boundary]).boundary
+
     def clean(self):
         from .routing import validate_boundary
         validate_boundary(self.boundary)
@@ -229,6 +244,7 @@ class Availability(models.Model):
     class Meta:
         default_permissions = ()
         verbose_name_plural = "partner availability"
+        indexes = [models.Index(fields=["latitude", "longitude"], name="availability_lat_lon")]
 
 
 class DispatchMode(models.Model):
@@ -321,3 +337,36 @@ class ApproachReview(models.Model):
     class Meta:
         default_permissions = ()
         indexes = [models.Index(fields=["review", "pairing", "-id"], name="latest_approach")]
+
+
+class NavigationApproval(models.Model):
+    assignment = models.ForeignKey(Assignment, related_name="navigation", on_delete=models.PROTECT)
+    review = models.ForeignKey(RouteReview, on_delete=models.PROTECT)
+    evidence = models.ForeignKey(ApproachReview, null=True, on_delete=models.PROTECT)
+    vehicle_kind = models.CharField(max_length=20)
+    pickup = models.JSONField()
+    points = models.JSONField(default=list)
+    distance_km = models.FloatField(null=True)
+    zone_key = models.CharField(max_length=64)
+    approved_at = models.DateTimeField(auto_now_add=True)
+    progress_m = models.FloatField(default=0)
+    confirmed_at = models.DateTimeField(default=timezone.now)
+    withdrawn_at = models.DateTimeField(null=True)
+    withdrawn_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+    withdrawal_reason = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        default_permissions = ()
+
+
+class NavigationFix(models.Model):
+    """One short-lived position per job. No offer availability implied."""
+    assignment = models.OneToOneField(Assignment, on_delete=models.CASCADE)
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    accuracy = models.FloatField()
+    captured_at = models.DateTimeField(db_index=True)
+    received_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        default_permissions = ()

@@ -13,11 +13,11 @@ from accounts.supabase_auth import SupabaseAuthentication
 from packages.models import TERMINAL_STATUSES, PrivateMedia
 from packages.media_views import ParcelPhotoView, grant_photo
 from packages.photo_parser import BoundedPhotoParser
-from .approach import current_approach
+from .navigation import evaluate
 from .custody import ActionInput, authorized_jobs, progress, record
 from .eligibility import current_state, eligible_pairings
 from .models import CustodyEvent, Driver
-from .routing import assess
+from .routing import active_zones, assess
 
 
 def access_for(user):
@@ -79,12 +79,12 @@ class JobDetail(DriverStatus):
         state = progress(row)
         # A road can close even after pickup. Keep custody and manual directions
         # available, but only offer navigation for the currently eligible route.
-        if assess(booking, row.pairing.vehicle, review).state == "Eligible":
+        zones = list(active_zones())
+        if assess(booking, row.pairing.vehicle, review, zones).state == "Eligible":
             state["reviewed_route"] = {"id": review.pk, "waypoints": review.waypoints}
             if state["stage"] == "assigned":
-                approach = current_approach(review, row.pairing)
-                state["approach_review_required"] = approach.state != "Eligible"
-                state["reviewed_approach"] = approach.navigation()
+                status, route = evaluate(row, review, zones)
+                state.update(approach_status=status, approach_review_required=route is None, reviewed_approach=route)
         else:
             state["reviewed_route"] = None
             state["route_review_required"] = True

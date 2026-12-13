@@ -396,13 +396,16 @@ instructions. The app checks the latest assignment and review before
 opening each link. Deploy the API first and update the driver app before
 field use. Older builds still open destination-only links.
 
-While assigned and before arrival, the authorized job detail separately
-reports `approach_review_required` and `reviewed_approach`. An explicitly
-cleared approach with no road geometry permits a direct pickup link. A
-reviewed approach supplies its own geometry ID, origin and waypoints.
-The app refreshes permission and compares the route IDs before opening
-Maps. A blocked approach leaves manual instructions visible. See the
-[dispatch procedure](nearby-offers.md#dispatch-procedure). For both legs
+While assigned and before arrival, authorized job detail includes
+`approach_status`, `approach_review_required` and `reviewed_approach`.
+An approved handoff carries its assignment approval ID, verified current
+position and remaining ordered waypoints. The app sends a consented
+foreground fix using `POST /driver/jobs/{id}/location` and checks the
+updated job before opening the first remaining section. Reassignment,
+withdrawal, suspected deviation or stale GPS can withhold the link.
+Manual instructions, reporting and custody remain independent. See
+[active pickup navigation](nearby-offers.md#prompt-5b--active-pickup-navigation)
+for expiry, corridor checks, deployment and rollback. For both legs
 the driver sees verified points in order. Each [Maps link](https://developers.google.com/maps/documentation/urls/get-started#directions-action)
 includes the start, destination and up to three intermediate points for
 mobile browsers. Longer trips use consecutive sections with a shared

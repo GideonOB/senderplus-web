@@ -7,7 +7,7 @@ from math import cos, isfinite, radians
 
 from django.conf import settings
 from django.utils import timezone
-from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry import LineString, Point
 
 from . import route_provider
 from .models import Availability, Driver
@@ -26,7 +26,7 @@ def location_error(fix, now):
 
 def service_zone(point, zones):
     matches = [zone for zone in zones if not zone.restriction and zone.region in REQUIRED
-               and point and Polygon(zone.boundary).covers(Point(point))]
+               and point and zone.polygon.covers(Point(point))]
     return matches[0] if len(matches) == 1 else None
 
 
@@ -51,13 +51,13 @@ def zone_key(zones, kind):
     return sha256(json.dumps(config).encode()).hexdigest()
 
 
-def boundary_metres(origin, boundary):
-    # Conservative local tangent-plane scales for Ghana. Longitude contracts
-    # with latitude. Use the smallest scale along the polygon and a 1% buffer.
+def boundary_metres(origin, zone):
+    # Lower bound for the local tangent-plane distance. For an external
+    # point also use its latitude if it contracts longitude more.
     lat, lon = origin
-    scale = 110000 * cos(radians(max(abs(p[0]) for p in [origin, *boundary])))
-    ring = Polygon([((x-lat)*110000, (y-lon)*scale) for x, y in boundary])
-    return ring.boundary.distance(Point(0, 0))
+    scale, boundary = zone.metric_boundary
+    correction = min(1, 110000*cos(radians(lat))/scale)
+    return boundary.distance(Point(lat*110000, lon*scale)) * correction
 
 
 def current_approach(review, pair):
@@ -65,8 +65,10 @@ def current_approach(review, pair):
     return assess_approach(review, pair, fix, list(active_zones()))
 
 
-def latest_reviews(review):
+def latest_reviews(review, pairing_ids=None):
     rows = review.approaches.order_by("pk")
+    if pairing_ids is not None:
+        rows = rows.filter(pairing_id__in=pairing_ids)
     return {row.pairing_id: row for row in rows}
 
 
@@ -98,13 +100,13 @@ def assess_approach(review, pair, fix, zones, evidence=_LOOKUP):
     area = service_zone(origin, zones)
     if not area or area != service_zone(pickup, zones):
         return Approach("Review", "Outside pickup service area or coverage ambiguous.")
-    coverage = Polygon(area.boundary)
-    restrictions = [z for z in zones if z.restriction == kind and coverage.intersects(Polygon(z.boundary))]
+    coverage = area.polygon
+    restrictions = [z for z in zones if z.restriction == kind and coverage.intersects(z.polygon)]
     for zone in restrictions:
-        if Polygon(zone.boundary).covers(Point(origin)):
+        if zone.polygon.covers(Point(origin)):
             return Approach("Blocked", f"Driver inside restricted vehicle zone: {zone.name}.")
     for zone in [area, *restrictions]:
-        if boundary_metres(origin, zone.boundary) <= accuracy * 1.01:
+        if boundary_metres(origin, zone) <= accuracy * 1.01:
             return Approach("Review", f"GPS uncertainty near boundary: {zone.name}. Refresh location.")
 
     distance = kilometres(origin, pickup)
@@ -136,7 +138,7 @@ def assess_approach(review, pair, fix, zones, evidence=_LOOKUP):
             return Approach("Review", "Approach geometry does not match this trip.")
         path = LineString([origin, *route.points])
         for zone in restrictions:
-            if path.intersects(Polygon(zone.boundary)):
+            if path.intersects(zone.polygon):
                 return Approach("Blocked", f"Restricted road on approach: {zone.name}.")
         if not coverage.covers(path):
             return Approach("Review", "Verify approach service coverage.")
@@ -148,7 +150,7 @@ def assess_approach(review, pair, fix, zones, evidence=_LOOKUP):
             return Approach("Blocked", "Insufficient combined range including reviewed approach.")
     else:
         direct = LineString([origin, pickup])
-        if any(direct.intersects(Polygon(z.boundary)) for z in restrictions):
+        if any(direct.intersects(z.polygon) for z in restrictions):
             return Approach("Review", "Straight-line approach intersects an exclusion. Verify a detour.")
         if restrictions or not coverage.covers(direct):
             return Approach("Review", "Approach requires route verification.")

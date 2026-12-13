@@ -4,18 +4,31 @@
 <p>Pickup · {{ task.sender_address }} · {{ task.pickup_area }} · {{ task.pickup_gps }} · {{ task.pickup_instructions }}</p>
 <p>Delivery · {{ task.recipient_address }} · {{ task.delivery_area }} · {{ task.delivery_gps }} · {{ task.delivery_instructions }}</p>
 <p>Load · {{ task.weight|default_if_none:"Unknown" }} kg · {{ task.packed_size }} · {{ task.parcel_count }} pieces · {{ task.dimensions }} · {{ task.handling }} · Clarification required: {{ task.clarification_required|yesno:"Yes,No" }}</p>
+{% if before_pickup %}
+<form method="get"><label>Driver ID, username or vehicle (first 50 approved pairings)
+<input name="partner" value="{{ query }}"></label><button>Find pairings</button></form>
+{% endif %}
+{% if before_pickup and clearance %}
+<p>Pickup navigation approved {{ clearance.approved_at }}.</p>
+{% if clearance.withdrawn_at %}Withdrawn by {{ clearance.withdrawn_by }} · {{ clearance.withdrawn_at }} · {{ clearance.withdrawal_reason }}
+{% else %}<form method="post">{% csrf_token %}<label>Reason <input name="reason" required maxlength="300"></label>
+<button name="withdraw" value="{{ clearance.pk }}">Withdraw pickup navigation</button></form>{% endif %}
+{% endif %}
 {% if before_pickup and reviews %}
 <details{% if approach_form.errors %} open{% endif %}>
 <summary>Verify driver approach to pickup</summary>
 <p>Check the live origin, actual road geometry, exclusions and distance to {{ reviews.0.pickup_pin }}. For fleet, obtain a fresh position from the driver. For partners, copy the selected vehicle’s fresh GPS origin. Server GPS accuracy takes precedence.</p>
+{% if job_position %}<p>Assigned driver · [{{ job_position.latitude }}, {{ job_position.longitude }}] ±{{ job_position.accuracy }} m · {{ job_position.captured_at }}</p>{% endif %}
 {% for fix in origins %}<p>{{ fix.pairing }} · [{{ fix.latitude }}, {{ fix.longitude }}] ±{{ fix.accuracy }} m · {{ fix.captured_at }}</p>{% endfor %}
 <form method="post">{% csrf_token %}{{ approach_form.as_p }}<input type="submit" name="approach" value="Record verified approach"></form>
 </details>
 {% endif %}
 <details><summary>Approach verification history</summary>
+{% for old in withdrawals %}<p>Assignment {{ old.assignment.version }} · Approval #{{ old.pk }} withdrawn {{ old.withdrawn_at }} by {{ old.withdrawn_by }} · {{ old.withdrawal_reason }}</p>{% endfor %}
 {% for item in approaches %}<p>{{ item.recorded_at }} · {{ item.reviewer }} · {{ item.pairing }} · Route #{{ item.review_id }} · {{ item.source }} · {{ item.reason }} · {{ item.origin }} ±{{ item.accuracy }} m → {{ item.waypoints }} → {{ item.pickup }} · {% if item.distance_km == None %}Origin only{% else %}{{ item.distance_km }} km{% endif %}</p>{% empty %}No approach reviews{% endfor %}
 </details>
 <h2>Nearby offers · immediate deliveries</h2>
+<p>Search checks available, approved, idle partners with fresh accurate GPS in the pickup area and radius. Up to 20 detailed exclusions are shown per search. Use Find pairings to investigate an individual driver.</p>
 {% if latest.state == "open" %}
 <form method="post">{% csrf_token %}<button name="cancel" value="{{ latest.pk }}">Cancel outstanding offers</button></form>
 {% elif ready %}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getJobData, jobCache, manualDirections, pickupDirections, reviewedDirections, routeIsCurrent, stopDirections } from '../jobs.mjs';
+import { getJobData, jobCache, manualDirections, pickupDirections, resumePickup, reviewedDirections, routeIsCurrent, stopDirections } from '../jobs.mjs';
 
 test('Google Maps uses a confirmed pin or the recorded address and locality', () => {
   const pickup = { address: 'Shop #2', area: 'Osu', region: 'Greater Accra', gps: 'GA-123-4567' };
@@ -146,4 +146,24 @@ test('approach never falls back after clearance or route changes', async () => {
   }
   assert.equal(await fresh({ reviewed_approach: null }), false);
   assert.equal(await fresh({ reviewed_approach: { ...approaching.reviewed_approach, id: 'revision' } }), false);
+});
+
+test('Maps reopens at the verified position with only the remaining stops', async () => {
+  const resume = data => resumePickup('https://api', 'token', approaching, undefined,
+    async () => ({ ok: true, json: async () => data }));
+  const fresh = { ...approaching, reviewed_approach: {
+    id: 'detour', origin: [5.55, -0.175], waypoints: [[5.55, -0.18], [5.55, -0.19]],
+  } };
+  const mid = new URL(await resume(fresh)).searchParams;
+  assert.equal(mid.get('origin'), '5.55,-0.175');
+  assert.equal(mid.get('waypoints'), '5.55,-0.18|5.55,-0.19');
+  const end = new URL(await resume({ ...fresh, reviewed_approach: {
+    id: 'detour', origin: [5.55,-0.19], waypoints: [],
+  } })).searchParams;
+  assert.equal(end.get('origin'), '5.55,-0.19');
+  assert.equal(end.has('waypoints'), false);
+  assert.equal(end.get('destination'), job.pickup.pin.join(','));
+  for (const change of [{ version: 81 }, { approach_review_required: true },
+    { reviewed_approach: { ...fresh.reviewed_approach, id: 'replacement' } },
+    { reviewed_route: null }, { stage: 'arrived' }]) assert.equal(await resume({ ...fresh, ...change }), null);
 });

@@ -9,7 +9,7 @@ from packages.models import Package, PrivateMedia, TERMINAL_STATUSES
 from packages.private_media import attach_photo, stage_photo
 from .dispatch import before_pickup, can_dispatch
 from .eligibility import eligible_pairings
-from .models import Assignment, CustodyEvent
+from .models import Assignment, CustodyEvent, NavigationFix
 from .routing import assess
 
 
@@ -105,6 +105,8 @@ def record(row, actor, *, request_id, version, revision, action, reason="", devi
             decision = assess(task, current.pairing.vehicle, task.route_reviews.order_by("-pk").first())
             if decision.state != "Eligible":
                 raise Conflict("Contact dispatch before collecting this parcel.")
+        if action == "arrive":
+            NavigationFix.objects.filter(assignment=current).delete()
         previous = task.status
         task.status = STATUSES[task.service].get(action, previous)
         custody = {"collect": "driver", "deliver": "recipient"}.get(action, state["custody"])

@@ -63,7 +63,12 @@ Manual refresh, foreground refresh and token rotation for that account fetch
    Select an eligible fleet driver and vehicle.
 3. Open **Today** as that driver and refresh. Tap the tracking reference to see
    the job details. **Navigate to pickup** opens the confirmed pickup pin.
-   Follow the **Verified approach** sections in order where provided.
+   Use **Refresh pickup location** when safely stopped. **Navigate to pickup**
+   also obtains one foreground fix, then opens the first remaining section
+   from the verified position. Reopen Sender+ at section boundaries.
+   If GPS is uncertain, retry outdoors. Contact dispatch for a deviation,
+   restriction or ambiguous route. Manual directions and problem reporting
+   remain available. Google Maps can reroute and cannot enforce exclusions.
    If the approach needs review, refresh GPS and job details or contact
    dispatch. Check the points under **Reviewed delivery route** before
    using **Navigate to delivery**. Longer trips have numbered sections.
@@ -119,3 +124,12 @@ Fleet users continue to receive staff assignments.
 
 See [Nearby offers](../../docs/nearby-offers.md) for the test accounts,
 processor, policy settings, admin walkthrough and release checks.
+
+### Active location is separate from offers
+
+Both fleet and partner drivers can refresh an assigned pickup while offline
+from offers. A data connection is required for the server check. No background
+location service runs. The initial origin tolerance applies before assignment.
+Once underway, the job uses its own time-limited approval and reviewed corridor.
+See [active navigation](../../docs/nearby-offers.md#prompt-5b--active-pickup-navigation)
+for consent, retained data, operational limits and the simulator walkthrough.

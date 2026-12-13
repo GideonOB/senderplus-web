@@ -1,13 +1,18 @@
 """Offer filters shared by ranking, inbox and final claim. No customer text here."""
 import hashlib
 import json
+from datetime import timedelta
+from itertools import islice
 
 from django.conf import settings
-from django.db.models import Exists, OuterRef
+from django.db.models import Case, Exists, F, OuterRef, Value, When
+from django.utils import timezone
 
 from packages.models import TERMINAL_STATUSES
 from packages.serializers import CONTENTS
-from .eligibility import eligible_pairings
+from .geographic import ordered_nearby
+from accounts.models import UserRole
+from .eligibility import current_state
 from .models import Assignment, Availability, Driver, LOADS
 from .approach import assess_approach, latest_reviews, service_zone
 from .routing import active_zones, assess, kilometres
@@ -18,8 +23,19 @@ def commitments():
 
 
 def fixes():
-    return Availability.objects.select_related("pairing__vehicle__limits", "driver__user", "pairing__driver").annotate(
-        approved=Exists(eligible_pairings().filter(pk=OuterRef("pairing_id"), driver_id=OuterRef("driver_id"))),
+    # Correlate directly on this position. A nested EXISTS over all approved
+    # pairings can make PostgreSQL build a nationwide eligibility hash first.
+    now = timezone.now()
+    roles = UserRole.objects.filter(user_id=OuterRef("driver__user_id"), role=UserRole.Role.DRIVER)
+    return Availability.objects.select_related("pairing__vehicle__limits", "driver__user", "pairing__driver").alias(
+        role_ok=Exists(roles),
+        driver_state=current_state("driver", "driver_id", now),
+        vehicle_state=current_state("vehicle", "pairing__vehicle_id", now),
+        pairing_state=current_state("pairing", "pairing_id", now),
+    ).annotate(
+        approved=Case(When(driver__user__is_active=True, role_ok=True, pairing__driver_id=F("driver_id"),
+                           driver_state="approved", vehicle_state="approved", pairing_state="approved",
+                           then=True), default=False),
         busy=Exists(commitments().filter(pairing__driver_id=OuterRef("driver_id"))),
     )
 
@@ -69,7 +85,7 @@ class Match:
         if result.state != "Eligible":
             return str(result)
         if self.evidence is None:
-            self.evidence = latest_reviews(self.review)
+            self.evidence = latest_reviews(self.review, [fix.pairing_id])
         approach = assess_approach(self.review, fix.pairing, fix, self.zones, self.evidence.get(fix.pairing_id))
         if approach.state != "Eligible":
             return f"{approach.state}: {approach.reason}"
@@ -78,21 +94,55 @@ class Match:
         fix.minutes = approach.minutes
         return ""
 
+    def pool(self, wave):
+        now = timezone.now()
+        cutoff = now - timedelta(seconds=settings.DRIVER_LOCATION_SECONDS)
+        pool = fixes().filter(
+            driver__kind=Driver.Kind.PARTNER, approved=True, busy=False,
+            accuracy__gt=0, accuracy__lte=settings.DRIVER_ACCURACY_METRES,
+            captured_at__range=(cutoff, now+timedelta(seconds=10)), received_at__gte=cutoff,
+        ).exclude(driver_id__in=wave.offers.values("driver_id"))
+        # The WHERE predicates already enforce these. Avoid repeating correlated
+        # subqueries in SELECT. Acceptance loads independently using fixes().
+        pool = pool.annotate(approved=Value(True), busy=Value(False))
+        return ordered_nearby(pool, self.review.pickup_pin, settings.DRIVER_RADIUS_KM, self.pickup)
+
     def ranked(self, wave, limit):
-        candidates = []
-        excluded = {}
-        pool = fixes().exclude(driver_id__in=wave.offers.values("driver_id")).order_by("driver_id")
-        for fix in pool.iterator(chunk_size=200):
-            reason = self.exclusion(fix)
-            if reason:
-                excluded[str(fix.driver_id)] = reason
-            else:
-                candidates.append(fix)
-        # Never compare unlike units in a partially estimated batch.
-        use_time = all(f.minutes is not None for f in candidates)
-        candidates.sort(key=lambda f: (f.minutes if use_time else f.distance, f.distance, f.driver_id))
+        nearest, fastest, excluded = [], [], {}
+        use_time = True
+        self.retrieved = 0
+        size = max(1, settings.DRIVER_MATCH_BATCH)
+        rows = self.pool(wave).iterator(chunk_size=size)
+        try:
+            while batch := list(islice(rows, size)):
+                self.retrieved += len(batch)
+                close = [f for f in batch if kilometres([f.latitude, f.longitude],
+                         self.review.pickup_pin) <= settings.DRIVER_RADIUS_KM]
+                if not close:
+                    break
+                self.evidence = latest_reviews(self.review, [f.pairing_id for f in close])
+                for fix in close:
+                    reason = self.exclusion(fix)
+                    if reason:
+                        if len(excluded) < 20:
+                            excluded[str(fix.driver_id)] = reason
+                        continue
+                    nearest.append(fix)
+                    nearest.sort(key=lambda f: (f.distance, f.driver_id))
+                    del nearest[limit:]
+                    use_time = use_time and fix.minutes is not None
+                    if use_time:
+                        fastest.append(fix)
+                        fastest.sort(key=lambda f: (f.minutes, f.distance, f.driver_id))
+                        del fastest[limit:]
+                # When any eligible ETA is missing the ranking is entirely by
+                # distance. Otherwise a later candidate could still be faster.
+                if not use_time and len(nearest) == limit:
+                    break
+        finally:
+            rows.close()
         wave.exclusions.append(excluded)
-        return candidates[:limit]
+        return fastest if use_time else nearest
 
     def preview(self, offer, fix):
         # Only service polygon labels, reviewed enums and numeric/boolean fields.

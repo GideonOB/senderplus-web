@@ -67,7 +67,7 @@ def assess(task, vehicle, review, zones=None):
     if zones is None:
         zones = active_zones()
     for zone in zones:
-        polygon = Polygon(zone.boundary)
+        polygon = zone.polygon
         if zone.restriction == limits.kind:
             evidence.add((zone.region, zone.name))
             if any(point and polygon.covers(Point(point)) for point in points) or (route and polygon.intersects(route)):

@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Button, Linking, StyleSheet, Text, View } from 'react-native';
+import { AppState, Button, Linking, StyleSheet, Text, View } from 'react-native';
+import * as Location from 'expo-location';
+import { position, dispatchApi } from './offers.mjs';
 import * as ImagePicker from 'expo-image-picker';
 import { randomUUID } from 'expo-crypto';
 import { recover, sendAction } from './actions.mjs';
 import storage from 'expo-sqlite/kv-store';
-import { getJobData, jobCache, manualDirections, reviewedDirections, routeIsCurrent, pickupDirections } from './jobs.mjs';
+import { approachMessages, resumePickup, getJobData, jobCache, manualDirections, reviewedDirections, routeIsCurrent, pickupDirections } from './jobs.mjs';
 
 export const summaries = jobCache(storage);
 const api = process.env.EXPO_PUBLIC_API_BASE_URL;
@@ -36,23 +38,35 @@ function Directions({ job, token, onChange }) {
     pending.current = null;
   }, [job, token]);
 
-  async function open(url, pickup) {
+  async function open(url, pickup, refreshOnly = false) {
     if (pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
-    const timer = setTimeout(() => controller.abort(), 10000);
+    const timer = setTimeout(() => controller.abort(), pickup ? 45000 : 10000);
+    const initial = url;
     setChecking(url);
     setError(null);
     let message = 'Could not check the route. Retry or contact dispatch before travelling.';
     try {
-      const current = await routeIsCurrent(api, token, job, controller.signal, fetch, pickup);
-      if (pending.current !== controller) return;
+      if (pickup) {
+        message = 'Could not refresh your location. Check connection, GPS and foreground permission, then retry.';
+        const active = () => pending.current === controller && !controller.signal.aborted && AppState.currentState === 'active';
+        const fix = await position(Location, true, active);
+        if (!active()) return;
+        await dispatchApi(api, token)('jobs/' + job.id + '/location', fix);
+        if (!active()) return;
+        if (refreshOnly) return onChange(true);
+        url = await resumePickup(api, token, job, controller.signal);
+      } else if (!await routeIsCurrent(api, token, job, controller.signal)) {
+        url = null;
+      }
+      if (pending.current !== controller || AppState.currentState !== 'active') return;
       if (controller.signal.aborted) throw new Error('Timed out');
-      if (!current) return onChange();
+      if (!url) return onChange(false);
       message = 'Could not open Google Maps. Check the route with dispatch.';
       await Linking.openURL(url);
     } catch {
-      if (pending.current === controller) setError({ url, message });
+      if (pending.current === controller) setError({ url: initial, message });
     } finally {
       clearTimeout(timer);
       if (pending.current === controller) {
@@ -83,7 +97,8 @@ function Directions({ job, token, onChange }) {
               : i === path.points.length - 1 ? (pickup ? 'Pickup' : 'Delivery') : 'Point ' + i;
             return <Text selectable key={i}>{label} · {pin.join(', ')}</Text>;
           })}
-          {mapButton('Navigate to ' + stop + part, url, pickup)}
+          {pickup && index > 0 ? <Text>Refresh location at the end of the preceding section to continue.</Text>
+            : mapButton('Navigate to ' + stop + part, url, pickup)}
         </View>;
       })}
     </>;
@@ -92,8 +107,16 @@ function Directions({ job, token, onChange }) {
   return <>
     {!route && <Text style={styles.warning}>Route needs review. Contact dispatch before travelling or collecting the parcel.</Text>}
     <Stop title="Pickup" stop={job.pickup} />
-    {route && job.stage === 'assigned' && (approach ? leg(approach, true)
-      : <Text style={styles.warning}>Pickup approach unavailable. Refresh location and job details or contact dispatch before travelling.</Text>)}
+    {job.stage === 'assigned' && route && <>
+      <Text accessibilityLiveRegion="polite" style={approach ? styles.heading : styles.warning}>
+        {approachMessages[job.approach_status] || approachMessages.review}
+      </Text>
+      <Text>Refresh or navigate to share one foreground GPS reading for this job. This does not turn on offers.</Text>
+      <Button title={checking === 'gps' ? 'Checking GPS…' : 'Refresh pickup location'} disabled={!!checking}
+        onPress={() => open('gps', true, true)} />
+      {error?.url === 'gps' && <Text accessibilityRole="alert" style={styles.warning}>{error.message}</Text>}
+      {approach && leg(approach, true)}
+    </>}
     <Stop title="Delivery" stop={job.delivery} />
     {route && leg(route, false)}
   </>;
@@ -242,8 +265,8 @@ export default function Today({ jobsVersion, session, response, refresh }) {
       <Actions key={detail.revision} job={detail} busy={busy} submit={(action, reason) => submit(detail, action, reason)} />
       {retry?.id === detail.id && retry.input.revision === detail.revision &&
         <Button disabled={busy} title="Retry confirmation" onPress={() => submit(detail, retry.input.action, null, retry.input)} />}
-      <Directions job={detail} token={session.token} onChange={() => {
-        setNotice('This job changed. Check the latest directions before travelling.');
+      <Directions job={detail} token={session.token} onChange={refreshed => {
+        setNotice(refreshed ? 'Location updated.' : 'This job changed. Check the latest directions before travelling.');
         refresh();
       }} />
     </View>;

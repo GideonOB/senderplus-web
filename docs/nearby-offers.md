@@ -143,8 +143,9 @@ and withdrawn on recheck. No new environment variables or paid services.
    this sensitive audit data. Normal GPS updates replace the latest reading
    and do not append points to this history.
 
-The same check runs during ranking, inbox reads, pending offer processing,
-locked acceptance, manual claims and private pickup navigation. Both GPS
+The candidate check runs during ranking, inbox reads, pending offer processing,
+locked acceptance and manual claims. After assignment use the separate
+[active navigation policy](#prompt-5b--active-pickup-navigation). Both GPS
 capture and receipt must be fresh. The pickup and origin must share an
 unambiguous active service area. An origin on or inside a vehicle exclusion
 is blocked. If its accuracy radius touches an exclusion or service boundary,
@@ -214,6 +215,100 @@ For a rollback stop releases and the processor, back up the evidence and
 restore compatible application code. Prefer retaining the additive table.
 Running `python manage.py migrate drivers 0005` with this code removes
 approach history. Only do this if that data can be discarded.
+
+## Prompt 5B · Active pickup navigation
+
+**Before assignment**, the preceding 50 m origin check, 15-minute evidence
+limit and 180-second GPS window remain strict. This includes reassignment,
+inbox refresh, processing and locked acceptance. See
+[matching performance](matching-performance.md) for the SQL shortlist,
+bounded ranking, audited samples, PostgreSQL plans and benchmark.
+
+**After assignment**, the transaction binds a NavigationApproval to the
+specific assignment, pickup, delivery review, vehicle kind, applicable zone
+configuration and verified geometry where available. The assignment pins
+the driver and vehicle through its pairing. Candidate evidence ageing past
+15 minutes or leaving the original 50 m circle does not end that approval.
+A new assignment gets its own approval. Old job access is revoked.
+
+The new approval lasts up to two hours, subject to continued authorization
+and fresh fixes. It only guides travel before arrival. The server checks
+current coverage, remaining roads, vehicle range including the delivery
+and reserve, and the current delivery assessment. A changed route revision,
+pickup, verified geometry or applicable zone configuration requires review.
+In **Dispatch bookings** use **Withdraw pickup navigation** with a reason
+to stop navigation without changing custody. A dispatcher can save a fresh
+verified approach for the current pairing to issue a new clearance. The
+history retains the reviews and withdrawals. Use Find pairings if the
+driver is outside the first 50 choices. Unrestricted trips without road
+geometry retain conservative fallback checks and have no inferred corridor.
+
+### Foreground location and progress
+
+Either driver kind can send a single authorized fix using
+`POST /driver/jobs/{id}/location` with latitude, longitude, accuracy in
+metres and ISO captured_at. The server checks current assignment under the
+booking lock. This endpoint never makes the driver available. The app
+requests permission and reads GPS only in the foreground on **Refresh pickup
+location** or **Navigate to pickup**. A fleet driver can refresh without
+another call to dispatch. Going offline stops offers and retains the job.
+When available, a newer same-pairing live fix takes precedence over an
+older job reading. NavigationFix holds one replaceable position per job.
+Arrival and reassignment clear it. The existing processor removes stale
+fixes in bounded passes. Without processing, stale readings remain stored
+but cannot clear travel. The approval retains a progress distance and
+confirmation time, with no sequence of sampled driver positions.
+
+Django projects a fix onto ordered segments in a local metre plane at the
+fix latitude. It measures cumulative distance along the route using
+great-circle segment lengths. The active corridor uses separate settings.
+
+| Django setting | Development default |
+|---|---|
+| DRIVER_CORRIDOR_METRES | 45 m from the verified path, including uncertainty |
+| DRIVER_NAV_ACCURACY_METRES | 30 m maximum GPS uncertainty |
+| DRIVER_NAV_MAX_SPEED_MPS | 40 m/s upper plausibility bound |
+| DRIVER_NAV_MAX_SEGMENT_M | 8,000 m maximum gap for progress inference |
+| DRIVER_NAV_TTL_SECONDS | 7,200 seconds from assignment or renewed review |
+| DRIVER_MATCH_BATCH | 64 rows per candidate batch |
+
+Stops and slight backtracking retain prior progress. The last confirmed
+distance and elapsed time constrain possible segments. Competing projections
+on loops, crossings or parallel roads that remain ambiguous require review.
+To infer passage of intermediate points between fixes, the points must lie
+in order near the line from the last confirmed position to the new fix.
+Missing a substantial bend or having very sparse evidence can therefore
+require dispatch help even on a real road. Refresh at turns and section
+boundaries when safely stopped. No GPS-only calculation proves the exact
+road taken. The current point and the entire reconstructed remaining path
+must clear exclusions. An uncertain boundary requires a new reading.
+Corridor tolerance never enlarges permitted service areas.
+
+### Local verification and rollout
+
+Use the fictional detour above. Stop demo fix refreshes and choose Go
+Offline after assignment. With a simulator on the first horizontal segment,
+allow plausible travel time, then refresh near [5.55,-0.155] and farther
+along near [5.55,-0.175]. The first point is about 550 m from the origin.
+Confirm each waypoint while stopped. Reopen Maps and verify that passed
+points disappear and the first section begins at the new location. Test
+traffic stops, poor signal, an out-of-corridor fix, a zone change, explicit
+withdrawal and reassignment. Repeat on fleet with a staff-confirmed initial
+origin. Check physical phones before relying on permission prompts, app
+resumption or Maps behaviour in the field.
+
+Run `python manage.py migrate` for drivers.0007_geographic_shortlist and
+drivers.0008_active_navigation. The first adds a coordinate index, the
+second adds NavigationApproval and NavigationFix. Plan for index build
+locking on large tables. Deploy web and processor code together and update
+the mobile build. Have dispatch reverify earlier in-progress pickups that
+lack assignment approvals. Existing assignments, offer receipts, tracking
+and custody remain. No new environment variables or extensions are required.
+For rollback, pause releases, stop the worker, retain audit backups and
+prefer keeping the additive schema. If its data may be discarded, use
+`python manage.py migrate drivers 0006` with the new code before reverting.
+This removes both navigation tables and the index. Older clients cannot
+resume remaining sections safely.
 
 ## Authority and lifecycle
 
@@ -312,7 +407,7 @@ web and worker code and rebuild the Expo client with expo-location.
 To roll back, disable releases, cancel open rounds, stop the worker and
 restore the previous application. Prefer leaving the additive tables intact.
 Only after preserving audit and quote data, use the new code's
-`python manage.py migrate drivers 0004` to drop all five offer and approach tables. Existing
+`python manage.py migrate drivers 0004` to drop the offer, approach and navigation tables. Existing
 assignments, custody, tracking, route reviews and approvals remain.
 
 Run `python manage.py test` on PostgreSQL with local test settings. From
