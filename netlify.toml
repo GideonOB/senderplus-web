@@ -1,5 +1,15 @@
-# Existing customer site. Future web apps get their own site configuration.
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
 [build]
   base = "."
   command = "npm run build"
   publish = "dist"
+
+[context.production]
+  ignore = '''
+    test -n "$CACHED_COMMIT_REF" && test -n "$COMMIT_REF" || exit 1
+    test "$CACHED_COMMIT_REF" != "$COMMIT_REF" || exit 1
+    git diff --quiet "$CACHED_COMMIT_REF" "$COMMIT_REF" -- \
+      apps/customer-web/ packages/ netlify/ netlify.toml \
+      package.json package-lock.json .nvmrc .npmrc .node-version || exit 1
+  '''
